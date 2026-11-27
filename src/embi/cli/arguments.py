@@ -6,6 +6,7 @@ from embi.planning.models import (
     MediaRequest,
     SubtitlePreferences,
     SubtitleSourcePolicy,
+    ThumbnailMode,
 )
 from embi.planning.validation import (
     ValidationErrorDetail,
@@ -22,6 +23,7 @@ def build_media_request(
     audio_language: str | None = None,
     video_format: str | None = None,
     thumbnail: bool | None = None,
+    thumbnail_mode: ThumbnailMode | None = None,
     quality: str | None = None,
     subtitles: bool | None = None,
     subtitle_format: str | None = None,
@@ -94,6 +96,9 @@ def build_media_request(
             source_policy=sub_policy,
         ),
         thumbnail=thumbnail if thumbnail is not None else config.download.thumbnail,
+        thumbnail_mode=(
+            thumbnail_mode if thumbnail_mode is not None else config.download.thumbnail_mode
+        ),
         embed_metadata=embed_metadata,
         output_dir=resolved_dir,
         output_filename=resolved_filename,

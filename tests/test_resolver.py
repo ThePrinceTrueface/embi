@@ -15,6 +15,7 @@ from embi.planning.models import (
     ResolutionLevel,
     SubtitlePreferences,
     SubtitleSourcePolicy,
+    ThumbnailMode,
 )
 from embi.planning.resolver import resolve_plan
 
@@ -136,3 +137,32 @@ def test_audio_language_never_silently_substituted_even_in_auto() -> None:
     plan = resolve_plan(req, media, EmbiConfig())
     assert plan.status == PlanStatus.INFEASIBLE
     assert "es" in (plan.reason or "")
+
+
+def test_thumbnail_embed_default_and_webm_fallback() -> None:
+    media = _media_with_resolutions([720]).model_copy(
+        update={"thumbnail_available": AvailabilityState.AVAILABLE}
+    )
+
+    embed_req = MediaRequest(url=media.url, resolution="720p", container="mp4", thumbnail=True)
+    embed_plan = resolve_plan(embed_req, media, EmbiConfig())
+    assert embed_plan.thumbnail is True
+    assert embed_plan.thumbnail_mode == ThumbnailMode.EMBED
+    assert "embed_thumbnail" in embed_plan.actions
+
+    sidecar_req = MediaRequest(
+        url=media.url,
+        resolution="720p",
+        container="mp4",
+        thumbnail=True,
+        thumbnail_mode=ThumbnailMode.SIDECAR,
+    )
+    sidecar_plan = resolve_plan(sidecar_req, media, EmbiConfig())
+    assert sidecar_plan.thumbnail_mode == ThumbnailMode.SIDECAR
+    assert "embed_thumbnail" not in sidecar_plan.actions
+
+    webm_req = MediaRequest(url=media.url, resolution="720p", container="webm", thumbnail=True)
+    webm_plan = resolve_plan(webm_req, media, EmbiConfig())
+    assert webm_plan.thumbnail_mode == ThumbnailMode.SIDECAR
+    assert webm_plan.resolution_level == ResolutionLevel.LOW_IMPACT_ALTERNATIVE
+    assert any("webm" in w.lower() for w in webm_plan.warnings)

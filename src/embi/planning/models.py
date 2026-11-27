@@ -38,6 +38,14 @@ class ResolutionLevel(StrEnum):
     IMPOSSIBLE = "impossible"
 
 
+class ThumbnailMode(StrEnum):
+    """How a requested thumbnail should be handled relative to the media file."""
+
+    EMBED = "embed"
+    SIDECAR = "sidecar"
+    BOTH = "both"
+
+
 class SubtitlePreferences(BaseModel):
     """User preferences for subtitle retrieval and conversion."""
 
@@ -57,6 +65,7 @@ class MediaRequest(BaseModel):
     container: str | None = None
     subtitles: SubtitlePreferences = Field(default_factory=SubtitlePreferences)
     thumbnail: bool = False
+    thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
     embed_metadata: bool = False
     output_dir: str = "./downloads"
     output_filename: str | None = None
@@ -78,6 +87,7 @@ class DownloadPlan(BaseModel):
     subtitle_format: str | None = None
     include_auto_subtitles: bool = False
     thumbnail: bool = False
+    thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
     embed_metadata: bool = False
     output_dir: str = "./downloads"
     output_filename: str | None = None

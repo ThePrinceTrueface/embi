@@ -131,6 +131,8 @@ def test_orchestrator_runs_tool_loop_and_resolves_plan(tmp_path: Path) -> None:
     assert outcome.plan.status == PlanStatus.READY
     assert outcome.plan.video_format_id == "22"
     assert outcome.plan.subtitle_languages == ["fr"]
+    assert outcome.plan.thumbnail is True
+    assert outcome.plan.thumbnail_mode.value == "embed"
     inspector.inspect.assert_called_once()
 
 

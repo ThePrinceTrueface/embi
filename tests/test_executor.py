@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 from embi.execution.executor import DownloadExecutor
 from embi.execution.ytdlp_adapter import YtDlpAdapter
 from embi.media.models import NormalizedFormat, NormalizedMedia
-from embi.planning.models import DownloadPlan, MediaMode, PlanStatus
+from embi.planning.models import DownloadPlan, MediaMode, PlanStatus, ThumbnailMode
 
 
 def _sample_media_and_plan(output_dir: Path) -> tuple[NormalizedMedia, DownloadPlan]:
@@ -80,3 +80,25 @@ def test_adapter_download_supports_cancellation(tmp_path: Path) -> None:
 
     assert result.success is False
     assert result.cancelled is True
+
+
+def test_adapter_download_thumbnail_modes(tmp_path: Path) -> None:
+    _, base_plan = _sample_media_and_plan(tmp_path)
+
+    for mode, expected_pp in [
+        (ThumbnailMode.EMBED, [{"key": "EmbedThumbnail", "already_have_thumbnail": False}]),
+        (ThumbnailMode.BOTH, [{"key": "EmbedThumbnail", "already_have_thumbnail": True}]),
+        (ThumbnailMode.SIDECAR, None),
+    ]:
+        plan = base_plan.model_copy(update={"thumbnail": True, "thumbnail_mode": mode})
+        mock_ydl = MagicMock()
+        mock_ydl.__enter__.return_value = mock_ydl
+        mock_ydl.extract_info.return_value = {}
+
+        with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as cls:
+            result = YtDlpAdapter().download(plan)
+
+        assert result.success is True
+        opts = cls.call_args.args[0]
+        assert opts["writethumbnail"] is True
+        assert opts.get("postprocessors") == expected_pp

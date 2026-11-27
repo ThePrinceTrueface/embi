@@ -5,13 +5,14 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from embi.media.models import NormalizedMedia
-from embi.planning.models import DownloadPlan, MediaMode, PlanStatus
+from embi.planning.models import DownloadPlan, MediaMode, PlanStatus, ThumbnailMode
 
 _ALLOWED_ACTIONS = {
     "download_video",
     "download_audio",
     "download_subtitles",
     "download_thumbnail",
+    "embed_thumbnail",
 }
 
 
@@ -73,13 +74,18 @@ def validate_output_filename(filename: str) -> str:
 
 
 def plan_requires_ffmpeg(plan: DownloadPlan) -> bool:
-    """Return True when the plan requires FFmpeg (e.g. merging separate streams)."""
-    return (
+    """Return True when the plan requires FFmpeg (stream merging or thumbnail embedding)."""
+    needs_merge = (
         plan.media_type == MediaMode.VIDEO
         and plan.video_format_id is not None
         and plan.audio_format_id is not None
         and plan.video_format_id != plan.audio_format_id
     )
+    needs_thumb_embed = plan.thumbnail and plan.thumbnail_mode in {
+        ThumbnailMode.EMBED,
+        ThumbnailMode.BOTH,
+    }
+    return needs_merge or needs_thumb_embed
 
 
 def validate_plan(
@@ -116,6 +122,6 @@ def validate_plan(
 
     if plan_requires_ffmpeg(plan) and not ffmpeg_available:
         raise ValidationErrorDetail(
-            "FFmpeg is required to merge separate video and audio streams, "
+            "FFmpeg is required for this plan (stream merging or thumbnail embedding), "
             "but FFmpeg is not configured or available. Run 'embi-ai setup' or 'embi-ai doctor'."
         )

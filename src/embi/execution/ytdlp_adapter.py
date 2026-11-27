@@ -8,7 +8,7 @@ from typing import Any
 import yt_dlp
 from yt_dlp.utils import DownloadError, ExtractorError
 
-from embi.planning.models import DownloadPlan, DownloadResult, MediaMode
+from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, ThumbnailMode
 
 
 class YtDlpError(Exception):
@@ -109,6 +109,17 @@ class YtDlpAdapter:
             options["subtitleslangs"] = plan.subtitle_languages
         if plan.subtitle_format:
             options["subtitlesformat"] = plan.subtitle_format
+
+        postprocessors: list[dict[str, Any]] = []
+        if plan.thumbnail and plan.thumbnail_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}:
+            postprocessors.append(
+                {
+                    "key": "EmbedThumbnail",
+                    "already_have_thumbnail": plan.thumbnail_mode == ThumbnailMode.BOTH,
+                }
+            )
+        if postprocessors:
+            options["postprocessors"] = postprocessors
 
         try:
             with yt_dlp.YoutubeDL(options) as ydl:

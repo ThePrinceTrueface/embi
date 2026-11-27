@@ -155,7 +155,10 @@ def render_plan(plan: DownloadPlan) -> None:
             "Subtitles",
             ", ".join(plan.subtitle_languages) if plan.subtitle_languages else "no",
         ),
-        ("Thumbnail", "yes" if plan.thumbnail else "no"),
+        (
+            "Thumbnail",
+            f"yes ({plan.thumbnail_mode.value})" if plan.thumbnail else "no",
+        ),
         ("Output dir", plan.output_dir),
         ("Resolution level", plan.resolution_level.value),
         ("Status", plan.status.value.upper()),

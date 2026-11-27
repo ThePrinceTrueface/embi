@@ -25,7 +25,7 @@ from embi.execution.executor import DownloadExecutor
 from embi.execution.process import validate_binary
 from embi.execution.ytdlp_adapter import YtDlpError
 from embi.media.inspector import MediaInspector
-from embi.planning.models import PlanStatus
+from embi.planning.models import PlanStatus, ThumbnailMode
 from embi.planning.planner import build_download_plan
 from embi.planning.validation import ValidationErrorDetail, validate_media_url
 
@@ -41,6 +41,13 @@ def download_command(
     thumbnail: bool | None = typer.Option(
         None, "--thumbnail/--no-thumbnail", "-t", help="Retrieve thumbnail image."
     ),
+    thumbnail_mode: Annotated[
+        ThumbnailMode | None,
+        typer.Option(
+            "--thumbnail-mode",
+            help="How to handle thumbnail: embed into media (default), sidecar file, or both.",
+        ),
+    ] = None,
     quality: str | None = typer.Option(
         None, "--quality", "-q", help="Requested video resolution (e.g. 720p, 1080p)."
     ),
@@ -85,6 +92,7 @@ def download_command(
             audio_language=audio_language,
             video_format=video_format,
             thumbnail=thumbnail,
+            thumbnail_mode=thumbnail_mode,
             quality=quality,
             subtitles=subtitles,
             subtitle_format=subtitle_format,

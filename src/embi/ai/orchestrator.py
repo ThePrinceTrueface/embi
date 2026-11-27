@@ -148,6 +148,7 @@ class AIOrchestrator:
                 ),
             ),
             thumbnail=proposal.thumbnail,
+            thumbnail_mode=proposal.thumbnail_mode or self.config.download.thumbnail_mode,
             embed_metadata=proposal.embed_metadata,
             output_dir=resolved_dir,
             auto=auto,

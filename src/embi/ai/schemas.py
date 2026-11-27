@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from embi.planning.models import MediaMode, SubtitleSourcePolicy
+from embi.planning.models import MediaMode, SubtitleSourcePolicy, ThumbnailMode
 
 
 class ChatMessage(BaseModel):
@@ -53,6 +53,7 @@ class AIPlanProposal(BaseModel):
     subtitle_format: str | None = "srt"
     subtitle_source_policy: SubtitleSourcePolicy | None = SubtitleSourcePolicy.MANUAL_FIRST
     thumbnail: bool = False
+    thumbnail_mode: ThumbnailMode | None = None
     embed_metadata: bool = False
     clarification_question: str | None = None
     explanation: str | None = None

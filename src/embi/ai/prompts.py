@@ -20,6 +20,7 @@ Strict rules:
   "subtitle_format": "srt" | "vtt" | null,
   "subtitle_source_policy": "manual-first" | "auto-allowed" | "manual-only" | null,
   "thumbnail": <boolean>,
+  "thumbnail_mode": "embed" | "sidecar" | "both" | null,
   "embed_metadata": <boolean>,
   "clarification_question": "<string or null>",
   "explanation": "<string or null>"

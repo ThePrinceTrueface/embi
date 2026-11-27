@@ -9,6 +9,7 @@ from embi.planning.models import (
     MediaRequest,
     PlanStatus,
     ResolutionLevel,
+    ThumbnailMode,
 )
 
 _LEVEL_RANK: dict[ResolutionLevel, int] = {
@@ -134,11 +135,26 @@ def resolve_plan(
         actions.append("download_subtitles")
 
     include_thumbnail = request.thumbnail
+    resolved_thumb_mode = request.thumbnail_mode
     if include_thumbnail and media.thumbnail_available == AvailabilityState.UNAVAILABLE:
         warnings.append("Thumbnail requested but none is available from source.")
         include_thumbnail = False
     elif include_thumbnail:
+        if (
+            resolved_thumb_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}
+            and request.container
+            and request.container.lower() == "webm"
+        ):
+            warnings.append(
+                "Container 'webm' does not support embedded thumbnails; "
+                "saving thumbnail as sidecar file instead."
+            )
+            overall_level = _worst_level(overall_level, ResolutionLevel.LOW_IMPACT_ALTERNATIVE)
+            resolved_thumb_mode = ThumbnailMode.SIDECAR
+
         actions.append("download_thumbnail")
+        if resolved_thumb_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}:
+            actions.append("embed_thumbnail")
 
     requires_confirmation = False
     status = PlanStatus.READY
@@ -171,6 +187,7 @@ def resolve_plan(
         subtitle_format=request.subtitles.format if sub_outcome.languages else None,
         include_auto_subtitles=sub_outcome.include_auto,
         thumbnail=include_thumbnail,
+        thumbnail_mode=resolved_thumb_mode,
         embed_metadata=request.embed_metadata,
         output_dir=request.output_dir,
         output_filename=request.output_filename,

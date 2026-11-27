@@ -79,6 +79,7 @@ def test_build_download_plan_exact_match_video_audio_subs_thumb() -> None:
         "download_audio",
         "download_subtitles",
         "download_thumbnail",
+        "embed_thumbnail",
     ]
     validate_plan(plan, media)
 

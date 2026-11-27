@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from embi.planning.models import MediaMode, SubtitleSourcePolicy
+from embi.planning.models import MediaMode, SubtitleSourcePolicy, ThumbnailMode
 
 
 class ToolsConfig(BaseModel):
@@ -23,6 +23,7 @@ class DownloadConfig(BaseModel):
     container: str = "mp4"
     audio_language: str = "original"
     thumbnail: bool = False
+    thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
 
 
 class ResolutionConfig(BaseModel):
