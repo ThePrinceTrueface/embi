@@ -412,3 +412,27 @@ def test_cli_chat_non_interactive_requires_prompt(
     res = runner.invoke(app, ["chat", "-n"])
     assert res.exit_code == 1
     assert "ERROR" in res.output
+
+
+def test_cli_chat_renders_markdown_reply(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        '[ai]\nenabled = true\nprovider = "gemini"\nmodel = "gemini-2.5-flash"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    from embi.ai.schemas import AIResponse
+
+    with patch(
+        "embi.ai.provider.OpenAICompatibleProvider.chat",
+        return_value=AIResponse(content="Hello **world**\n\n- item 1\n- item 2"),
+    ):
+        res = runner.invoke(app, ["chat", "-n", "Say hi"])
+
+    assert res.exit_code == 0
+    assert "Embi >" in res.output
+    assert "Hello world" in res.output
+    assert "**world**" not in res.output
+    assert "item 1" in res.output
