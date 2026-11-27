@@ -25,6 +25,58 @@ uv run embi-ai doctor
 
 ## Usage
 
+### Guided & Scripted Setup (`setup`)
+
+Run the interactive setup wizard to configure external tools, download defaults, and AI planning in one pass:
+
+```powershell
+uv run embi-ai setup
+```
+
+On Windows, `embi-ai setup` automatically searches both `PATH` and common installation folders (`C:\ffmpeg\bin`, Scoop, Chocolatey, and WinGet packages) for `ffmpeg` and `ffprobe`.
+
+#### Setup sections & workflow flags
+
+- `--only tools|download|ai` : Configure only specific section(s) (can be repeated, e.g. `--only ai --only download`).
+- `--reset` : Reset configuration to factory defaults before applying options.
+- `--doctor` : Run `embi-ai doctor` immediately after saving the configuration.
+- `-n`, `--non-interactive` : Apply provided flags and auto-detected defaults without prompting.
+
+#### Available `setup` options
+
+| Section | Option | Description |
+| :--- | :--- | :--- |
+| **Tools** | `--ffmpeg-path PATH` | Explicit path to `ffmpeg` executable |
+| **Tools** | `--ffprobe-path PATH` | Explicit path to `ffprobe` executable |
+| **Download** | `-p`, `--output-dir DIR` | Default download output directory |
+| **Download** | `-q`, `--quality TEXT` | Default resolution (`best-compatible`, `1080p`, `720p`, …) |
+| **Download** | `-vf`, `--container TEXT` | Default container (`mp4`, `mkv`, `webm`) |
+| **Download** | `-l`, `--audio-language TEXT` | Default audio language (`original`, `fr`, `en`, …) |
+| **Download** | `-t`, `--thumbnail / --no-thumbnail` | Enable or disable thumbnails by default |
+| **Download** | `--thumbnail-mode embed\|sidecar\|both` | Embed in media (default), save next to media, or both |
+| **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |
+| **Download** | `-sl`, `--subtitle-language TEXT` | Default subtitle language(s) (repeatable) |
+| **AI** | `--ai / --no-ai` | Enable or disable `embi-ai ask` |
+| **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `ollama`, `custom`) |
+| **AI** | `--ai-model TEXT` | Model identifier (auto-suggested per provider) |
+| **AI** | `--ai-base-url URL` | Custom OpenAI-compatible base URL |
+
+#### Setup examples
+
+```powershell
+# Configure Gemini AI + French 1080p defaults with embedded thumbnails, then run doctor
+uv run embi-ai setup --only download --only ai `
+  -q 1080p -l fr -t --thumbnail-mode embed `
+  --ai --ai-provider gemini --ai-model gemini-2.5-flash `
+  --doctor -n
+
+# Reconfigure only FFmpeg/FFprobe paths without prompts
+uv run embi-ai setup --only tools -n
+
+# Start fresh from factory defaults
+uv run embi-ai setup --reset
+```
+
 ### Inspect media before downloading
 
 ```powershell
@@ -36,6 +88,8 @@ uv run embi-ai inspect "https://youtube.com/watch?v=xxxx"
 ```powershell
 uv run embi-ai download "https://youtube.com/watch?v=xxxx" -l fr -vf mp4 -t -q 720p -s -sf srt -sl fr
 ```
+
+By default, `-t` / `--thumbnail` embeds the thumbnail directly inside the media file (`--thumbnail-mode embed`). Use `--thumbnail-mode sidecar` to save only a separate image file, or `--thumbnail-mode both` to do both. Language matching is hierarchical (`fr` matches `fr-FR`, `en` matches `en-US`, etc., when the exact tag is unavailable).
 
 Automatic mode (applies configured fallback policies without interactive prompts):
 

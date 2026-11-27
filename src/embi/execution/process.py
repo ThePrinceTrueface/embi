@@ -1,5 +1,6 @@
 """Safe subprocess execution and external binary detection/validation."""
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -17,12 +18,37 @@ class BinaryValidationResult(BaseModel):
     error: str | None = None
 
 
+def _windows_candidate_paths(name: str) -> list[Path]:
+    """Return common Windows installation paths for tools like ffmpeg/ffprobe."""
+    exe = name if name.lower().endswith(".exe") else f"{name}.exe"
+    home = Path.home()
+    candidates = [
+        Path("C:/ffmpeg/bin") / exe,
+        home / "scoop" / "shims" / exe,
+        home / "scoop" / "apps" / "ffmpeg" / "current" / "bin" / exe,
+        Path("C:/ProgramData/chocolatey/bin") / exe,
+    ]
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_app_data:
+        winget_root = Path(local_app_data) / "Microsoft" / "WinGet" / "Packages"
+        if winget_root.is_dir():
+            candidates.extend(winget_root.glob(f"*FFmpeg*/**/bin/{exe}"))
+    return candidates
+
+
 def resolve_binary_path(name: str, configured_path: str = "") -> str | None:
-    """Resolve an executable from explicit configuration first, then system PATH."""
+    """Resolve an executable from explicit config, system PATH, or common install locations."""
     cleaned = configured_path.strip()
     if cleaned:
         return cleaned
-    return shutil.which(name)
+    from_path = shutil.which(name)
+    if from_path:
+        return from_path
+    if os.name == "nt":
+        for candidate in _windows_candidate_paths(name):
+            if candidate.is_file():
+                return str(candidate)
+    return None
 
 
 def validate_binary(

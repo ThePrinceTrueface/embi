@@ -70,3 +70,70 @@ def test_cli_doctor_runs_cleanly(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
         res = runner.invoke(app, ["doctor"])
     assert res.exit_code == 0
     assert "Diagnostics" in res.output
+
+
+def test_cli_setup_configures_download_and_ai_sections(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    res = runner.invoke(
+        app,
+        [
+            "setup",
+            "--only",
+            "download",
+            "--only",
+            "ai",
+            "-p",
+            str(tmp_path / "dl"),
+            "-q",
+            "1080p",
+            "-vf",
+            "mkv",
+            "-l",
+            "fr",
+            "-t",
+            "--thumbnail-mode",
+            "both",
+            "-s",
+            "-sl",
+            "fr",
+            "--ai",
+            "--ai-provider",
+            "gemini",
+            "--ai-model",
+            "gemini-2.5-flash",
+            "--non-interactive",
+        ],
+    )
+
+    assert res.exit_code == 0
+    saved = cfg_path.read_text(encoding="utf-8")
+    assert 'quality = "1080p"' in saved
+    assert 'container = "mkv"' in saved
+    assert 'audio_language = "fr"' in saved
+    assert "thumbnail = true" in saved
+    assert 'thumbnail_mode = "both"' in saved
+    assert "enabled = true" in saved
+    assert 'provider = "gemini"' in saved
+    assert 'model = "gemini-2.5-flash"' in saved
+
+
+def test_cli_setup_reset_and_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text('[download]\nquality = "480p"\n', encoding="utf-8")
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+
+    missing = BinaryValidationResult(name="ffmpeg", available=False, error="not found")
+    with (
+        patch("embi.cli.commands.system.resolve_binary_path", return_value=None),
+        patch("embi.diagnostics.doctor.validate_binary", return_value=missing),
+    ):
+        res = runner.invoke(app, ["setup", "--reset", "--doctor", "--non-interactive"])
+
+    assert res.exit_code == 0
+    assert 'quality = "best-compatible"' in cfg_path.read_text(encoding="utf-8")
+    assert "Diagnostics" in res.output

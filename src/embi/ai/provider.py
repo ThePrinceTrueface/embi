@@ -36,11 +36,33 @@ _PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     "ollama": "http://localhost:11434/v1",
 }
 
+_PROVIDER_DEFAULT_MODELS: dict[str, str] = {
+    "openai": "gpt-4o-mini",
+    "gemini": "gemini-2.5-flash",
+    "ollama": "llama3.2",
+}
+
 _PROVIDER_API_KEY_ENVS: dict[str, tuple[str, ...]] = {
     "gemini": ("EMBI_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"),
     "openai": ("EMBI_AI_API_KEY", "OPENAI_API_KEY"),
     "ollama": ("EMBI_AI_API_KEY",),
 }
+
+
+def get_provider_defaults(provider_name: str) -> tuple[str, str]:
+    """Return default (base_url, model) for a known AI provider."""
+    key = provider_name.strip().lower()
+    return _PROVIDER_DEFAULT_BASE_URLS.get(key, ""), _PROVIDER_DEFAULT_MODELS.get(key, "")
+
+
+def check_provider_api_key(provider_name: str) -> tuple[bool, tuple[str, ...]]:
+    """Return whether an API key env var is set for the provider, and accepted env var names."""
+    key = provider_name.strip().lower()
+    env_names = _PROVIDER_API_KEY_ENVS.get(key, ("EMBI_AI_API_KEY", "OPENAI_API_KEY"))
+    if key == "ollama":
+        return True, env_names
+    found = any(bool(os.environ.get(name, "").strip()) for name in env_names)
+    return found, env_names
 
 
 def _resolve_api_key(provider_name: str) -> str:

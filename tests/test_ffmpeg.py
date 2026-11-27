@@ -13,7 +13,10 @@ from embi.execution.process import validate_binary
 
 
 def test_validate_binary_returns_unavailable_when_missing() -> None:
-    with patch("embi.execution.process.shutil.which", return_value=None):
+    with (
+        patch("embi.execution.process.shutil.which", return_value=None),
+        patch("embi.execution.process._windows_candidate_paths", return_value=[]),
+    ):
         res = validate_binary("ffmpeg", "")
     assert res.available is False
     assert "not found" in (res.error or "")

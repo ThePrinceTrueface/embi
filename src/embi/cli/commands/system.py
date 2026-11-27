@@ -1,8 +1,12 @@
 """Setup and diagnostic commands."""
 
+from enum import StrEnum
+from typing import Annotated
+
 import typer
 
 from embi import APP_NAME
+from embi.ai.provider import check_provider_api_key, get_provider_defaults
 from embi.cli.presentation import (
     render_diagnostic_report,
     render_error,
@@ -14,29 +18,26 @@ from embi.config.manager import ConfigError, ConfigManager
 from embi.config.settings import EmbiConfig
 from embi.diagnostics.doctor import run_diagnostics
 from embi.execution.process import resolve_binary_path, validate_binary
+from embi.planning.models import ThumbnailMode
+from embi.planning.validation import ValidationErrorDetail, validate_output_directory
 
 
-def setup_command(
-    ffmpeg_path: str | None = typer.Option(
-        None, "--ffmpeg-path", help="Explicit path to FFmpeg executable."
-    ),
-    ffprobe_path: str | None = typer.Option(
-        None, "--ffprobe-path", help="Explicit path to FFprobe executable."
-    ),
-    non_interactive: bool = typer.Option(
-        False, "--non-interactive", "-n", help="Do not prompt for missing values."
-    ),
+class SetupSection(StrEnum):
+    """Selectable configuration sections for the setup wizard."""
+
+    TOOLS = "tools"
+    DOWNLOAD = "download"
+    AI = "ai"
+
+
+def _configure_tools(
+    config: EmbiConfig,
+    *,
+    ffmpeg_path: str | None,
+    ffprobe_path: str | None,
+    non_interactive: bool,
 ) -> None:
-    """Run first-time setup for Embi AI dependencies and configuration."""
-    render_header(APP_NAME, "Setup")
-
-    manager = ConfigManager()
-    try:
-        config = manager.load()
-    except ConfigError as exc:
-        render_error("Existing configuration is invalid.", str(exc))
-        raise typer.Exit(code=1) from exc
-
+    """Configure and validate external FFmpeg/FFprobe binaries."""
     detected_ffmpeg = ffmpeg_path or config.tools.ffmpeg_path or resolve_binary_path("ffmpeg") or ""
     detected_ffprobe = (
         ffprobe_path or config.tools.ffprobe_path or resolve_binary_path("ffprobe") or ""
@@ -75,8 +76,283 @@ def setup_command(
     else:
         render_status("WARNING", "FFprobe not configured; stream inspection unavailable.")
 
+
+def _configure_download(
+    config: EmbiConfig,
+    *,
+    output_dir: str | None,
+    quality: str | None,
+    container: str | None,
+    audio_language: str | None,
+    thumbnail: bool | None,
+    thumbnail_mode: ThumbnailMode | None,
+    subtitles: bool | None,
+    subtitle_languages: list[str] | None,
+    non_interactive: bool,
+) -> None:
+    """Configure default output directory, media preferences, and subtitle/thumbnail defaults."""
+    resolved_output = output_dir if output_dir is not None else config.output.directory
+    resolved_quality = quality if quality is not None else config.download.quality
+    resolved_container = container if container is not None else config.download.container
+    resolved_audio_lang = (
+        audio_language if audio_language is not None else config.download.audio_language
+    )
+    resolved_thumb = thumbnail if thumbnail is not None else config.download.thumbnail
+    resolved_thumb_mode = (
+        thumbnail_mode if thumbnail_mode is not None else config.download.thumbnail_mode
+    )
+    resolved_subs = subtitles if subtitles is not None else config.subtitles.enabled
+    resolved_sub_langs = (
+        subtitle_languages if subtitle_languages is not None else list(config.subtitles.languages)
+    )
+
+    if not non_interactive:
+        if output_dir is None:
+            resolved_output = typer.prompt("Default output directory", default=resolved_output)
+        if quality is None:
+            resolved_quality = typer.prompt(
+                "Default video quality (e.g. best-compatible, 1080p, 720p)",
+                default=resolved_quality,
+            )
+        if container is None:
+            resolved_container = typer.prompt(
+                "Default container (mp4, mkv, webm)", default=resolved_container
+            )
+        if audio_language is None:
+            resolved_audio_lang = typer.prompt(
+                "Default audio language (e.g. original, fr, en)",
+                default=resolved_audio_lang,
+            )
+        if thumbnail is None:
+            resolved_thumb = typer.confirm(
+                "Download thumbnails by default?", default=resolved_thumb
+            )
+        if resolved_thumb and thumbnail_mode is None:
+            mode_str = typer.prompt(
+                "Default thumbnail mode (embed, sidecar, both)",
+                default=resolved_thumb_mode.value,
+            )
+            try:
+                resolved_thumb_mode = ThumbnailMode(mode_str.strip().lower())
+            except ValueError as exc:
+                render_error(
+                    "Invalid thumbnail mode.",
+                    "Expected one of: embed, sidecar, both.",
+                )
+                raise typer.Exit(code=1) from exc
+        if subtitles is None:
+            resolved_subs = typer.confirm("Enable subtitles by default?", default=resolved_subs)
+        if resolved_subs and subtitle_languages is None:
+            langs_raw = typer.prompt(
+                "Default subtitle languages (comma-separated, e.g. fr,en)",
+                default=",".join(resolved_sub_langs),
+                show_default=bool(resolved_sub_langs),
+            )
+            resolved_sub_langs = [part.strip() for part in langs_raw.split(",") if part.strip()]
+
+    try:
+        validated_dir = validate_output_directory(resolved_output)
+    except ValidationErrorDetail as exc:
+        render_error("Invalid output directory.", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    config.output.directory = resolved_output.strip() or str(validated_dir)
+    config.download.quality = resolved_quality.strip() or "best-compatible"
+    config.download.container = resolved_container.strip() or "mp4"
+    config.download.audio_language = resolved_audio_lang.strip() or "original"
+    config.download.thumbnail = resolved_thumb
+    config.download.thumbnail_mode = resolved_thumb_mode
+    config.subtitles.enabled = resolved_subs
+    config.subtitles.languages = resolved_sub_langs
+
+    render_status(
+        "SUCCESS",
+        f"Download defaults: dir={config.output.directory}, quality={config.download.quality}, "
+        f"container={config.download.container}, audio={config.download.audio_language}",
+    )
+
+
+def _configure_ai(
+    config: EmbiConfig,
+    *,
+    ai_enabled: bool | None,
+    ai_provider: str | None,
+    ai_model: str | None,
+    ai_base_url: str | None,
+    non_interactive: bool,
+) -> None:
+    """Configure AI assistant provider, model, endpoint, and verify API key env var."""
+    enabled = ai_enabled if ai_enabled is not None else config.ai.enabled
+    provider = ai_provider if ai_provider is not None else config.ai.provider
+    model = ai_model if ai_model is not None else config.ai.model
+    base_url = ai_base_url if ai_base_url is not None else config.ai.base_url
+
+    if not non_interactive:
+        if ai_enabled is None:
+            enabled = typer.confirm(
+                "Enable AI natural-language planning ('embi-ai ask')?",
+                default=enabled or bool(ai_provider or ai_model),
+            )
+        if enabled:
+            if ai_provider is None:
+                provider = typer.prompt(
+                    "AI provider (gemini, openai, ollama, custom)",
+                    default=provider or "gemini",
+                )
+            default_url, default_model = get_provider_defaults(provider)
+            if ai_model is None:
+                model = typer.prompt(
+                    "AI model name",
+                    default=model or default_model,
+                    show_default=bool(model or default_model),
+                )
+            if ai_base_url is None:
+                base_url = typer.prompt(
+                    "AI base URL (leave blank for provider default)",
+                    default=base_url or default_url,
+                    show_default=bool(base_url or default_url),
+                )
+    elif (ai_provider or ai_model or ai_base_url) and ai_enabled is None:
+        enabled = True
+
+    if enabled:
+        clean_provider = provider.strip().lower() or "gemini"
+        default_url, default_model = get_provider_defaults(clean_provider)
+        config.ai.enabled = True
+        config.ai.provider = clean_provider
+        config.ai.model = model.strip() or default_model
+        config.ai.base_url = base_url.strip() or default_url
+
+        has_key, env_names = check_provider_api_key(clean_provider)
+        if has_key:
+            render_status(
+                "SUCCESS",
+                f"AI configured: provider={config.ai.provider}, model={config.ai.model}",
+            )
+        else:
+            render_status(
+                "WARNING",
+                f"AI configured ({config.ai.provider}/{config.ai.model}), but no API key "
+                f"environment variable is set ({', '.join(env_names)}).",
+            )
+    else:
+        config.ai.enabled = False
+        render_status("INFO", "AI assistant disabled.")
+
+
+def setup_command(
+    ffmpeg_path: str | None = typer.Option(
+        None, "--ffmpeg-path", help="Explicit path to FFmpeg executable."
+    ),
+    ffprobe_path: str | None = typer.Option(
+        None, "--ffprobe-path", help="Explicit path to FFprobe executable."
+    ),
+    output_dir: str | None = typer.Option(
+        None, "--output-dir", "-p", help="Default download output directory."
+    ),
+    quality: str | None = typer.Option(
+        None, "--quality", "-q", help="Default video resolution (e.g. best-compatible, 1080p)."
+    ),
+    container: str | None = typer.Option(
+        None, "--container", "-vf", help="Default media container format (e.g. mp4, mkv)."
+    ),
+    audio_language: str | None = typer.Option(
+        None, "--audio-language", "-l", help="Default audio language (e.g. original, fr, en)."
+    ),
+    thumbnail: bool | None = typer.Option(
+        None, "--thumbnail/--no-thumbnail", "-t", help="Enable thumbnail download by default."
+    ),
+    thumbnail_mode: Annotated[
+        ThumbnailMode | None,
+        typer.Option(
+            "--thumbnail-mode",
+            help="Default thumbnail handling: embed, sidecar, or both.",
+        ),
+    ] = None,
+    subtitles: bool | None = typer.Option(
+        None, "--subtitles/--no-subtitles", "-s", help="Enable subtitle retrieval by default."
+    ),
+    subtitle_languages: Annotated[
+        list[str] | None,
+        typer.Option("--subtitle-language", "-sl", help="Default subtitle language(s)."),
+    ] = None,
+    ai: bool | None = typer.Option(
+        None, "--ai/--no-ai", help="Enable or disable AI planning ('embi-ai ask')."
+    ),
+    ai_provider: str | None = typer.Option(
+        None, "--ai-provider", help="AI provider (gemini, openai, ollama, custom)."
+    ),
+    ai_model: str | None = typer.Option(None, "--ai-model", help="AI model identifier."),
+    ai_base_url: str | None = typer.Option(
+        None, "--ai-base-url", help="Custom OpenAI-compatible base URL."
+    ),
+    only: Annotated[
+        list[SetupSection] | None,
+        typer.Option("--only", help="Configure only specific section(s): tools, download, ai."),
+    ] = None,
+    reset: bool = typer.Option(
+        False, "--reset", help="Start from factory default settings before applying options."
+    ),
+    doctor: bool = typer.Option(
+        False, "--doctor", help="Run full diagnostics after saving configuration."
+    ),
+    non_interactive: bool = typer.Option(
+        False, "--non-interactive", "-n", help="Do not prompt for missing values."
+    ),
+) -> None:
+    """Run guided or scripted setup for tools, download defaults, and AI configuration."""
+    render_header(APP_NAME, "Setup")
+
+    manager = ConfigManager()
+    if reset:
+        config = EmbiConfig()
+        render_status("INFO", "Starting from default configuration (--reset).")
+    else:
+        try:
+            config = manager.load()
+        except ConfigError as exc:
+            render_error("Existing configuration is invalid.", str(exc))
+            raise typer.Exit(code=1) from exc
+
+    selected = set(only) if only else {SetupSection.TOOLS, SetupSection.DOWNLOAD, SetupSection.AI}
+
+    if SetupSection.TOOLS in selected:
+        _configure_tools(
+            config,
+            ffmpeg_path=ffmpeg_path,
+            ffprobe_path=ffprobe_path,
+            non_interactive=non_interactive,
+        )
+
+    if SetupSection.DOWNLOAD in selected:
+        _configure_download(
+            config,
+            output_dir=output_dir,
+            quality=quality,
+            container=container,
+            audio_language=audio_language,
+            thumbnail=thumbnail,
+            thumbnail_mode=thumbnail_mode,
+            subtitles=subtitles,
+            subtitle_languages=subtitle_languages,
+            non_interactive=non_interactive,
+        )
+
+    if SetupSection.AI in selected:
+        _configure_ai(
+            config,
+            ai_enabled=ai,
+            ai_provider=ai_provider,
+            ai_model=ai_model,
+            ai_base_url=ai_base_url,
+            non_interactive=non_interactive,
+        )
+
     saved_path = manager.save(config)
     render_success(f"Configuration saved to '{saved_path}'.")
+
+    if doctor:
+        doctor_command()
 
 
 def doctor_command() -> None:

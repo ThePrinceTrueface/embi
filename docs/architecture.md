@@ -30,6 +30,7 @@ src/embi/
 │   └── normalizer.py        # Bounded extractor JSON normalization
 ├── planning/
 │   ├── fallback.py          # Video resolution & subtitle fallback policies
+│   ├── language.py          # Hierarchical BCP-47 language matching (fr <-> fr-FR)
 │   ├── models.py            # MediaRequest, DownloadPlan, DownloadResult, ResolutionLevel
 │   ├── planner.py           # Deterministic plan builder
 │   ├── resolver.py          # 4-level deterministic preference resolver
@@ -38,7 +39,7 @@ src/embi/
 │   ├── executor.py          # DownloadExecutor (validates plan before execution)
 │   ├── ffmpeg_adapter.py    # Argument-array FFmpeg subprocess adapter
 │   ├── ffprobe_adapter.py   # Structured JSON FFprobe adapter
-│   ├── process.py           # Safe binary detection and -version validation
+│   ├── process.py           # Safe binary detection (PATH + Windows install dirs) and validation
 │   └── ytdlp_adapter.py     # yt-dlp Python API adapter with progress & cancellation
 ├── diagnostics/
 │   └── doctor.py            # Non-destructive runtime, binary, and config diagnostics
