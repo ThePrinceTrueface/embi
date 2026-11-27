@@ -22,3 +22,6 @@ htmlcov/
 
 # IDE session files
 *.session.code.cmd
+
+# Downloaded media
+downloads/
