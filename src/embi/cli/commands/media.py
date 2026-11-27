@@ -12,6 +12,7 @@ from embi.ai.tool_registry import ToolRegistry
 from embi.cli.arguments import build_media_request
 from embi.cli.presentation import (
     console,
+    render_chat_reply,
     render_download_result,
     render_error,
     render_format_table,
@@ -428,7 +429,7 @@ def chat_command(
         except (AIProviderError, AIOrchestrationError, YtDlpError) as exc:
             render_error("AI chat turn failed.", str(exc))
             return False
-        console.print(f"\n[bold info]Embi >[/bold info] {reply}\n")
+        render_chat_reply(reply)
         return True
 
     if prompt and prompt.strip():

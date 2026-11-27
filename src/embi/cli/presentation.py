@@ -3,6 +3,7 @@
 from typing import Literal
 
 from rich.console import Console
+from rich.markdown import Markdown
 from rich.table import Table
 from rich.theme import Theme
 
@@ -211,3 +212,10 @@ def render_diagnostic_report(report: DiagnosticReport) -> None:
         style = style_map.get(item.status, "secondary")
         table.add_row(item.name, f"[bold {style}]{item.status}[/bold {style}]", item.detail)
     console.print(table)
+
+
+def render_chat_reply(reply: str) -> None:
+    """Render an AI chat reply as styled Markdown in the terminal."""
+    console.print("\n[bold info]Embi >[/bold info]")
+    console.print(Markdown(reply))
+    console.print()
