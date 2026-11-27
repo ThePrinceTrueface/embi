@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from embi.ai.prompts import SYSTEM_PROMPT
+from embi.ai.prompts import CHAT_SYSTEM_PROMPT, SYSTEM_PROMPT
 from embi.ai.provider import AIProvider, AIProviderError
 from embi.ai.schemas import AIPlanProposal, ChatMessage
 from embi.ai.tool_registry import ToolExecutionError, ToolRegistry
@@ -166,3 +166,67 @@ class AIOrchestrator:
             plan=plan,
             proposal=proposal,
         )
+
+
+class AIChatSession:
+    """Stateful multi-turn AI chat session retaining conversation history for authorized tasks."""
+
+    def __init__(
+        self,
+        *,
+        provider: AIProvider,
+        registry: ToolRegistry,
+        config: EmbiConfig,
+        system_prompt: str = CHAT_SYSTEM_PROMPT,
+    ) -> None:
+        self.provider = provider
+        self.registry = registry
+        self.config = config
+        self.messages: list[ChatMessage] = [
+            ChatMessage(role="system", content=system_prompt),
+        ]
+
+    def send(self, user_message: str, *, max_steps: int = 8) -> str:
+        """Send a user message, execute bounded tool calls, and retain session history."""
+        turn_start_len = len(self.messages)
+        self.messages.append(ChatMessage(role="user", content=user_message))
+        tools = self.registry.definitions()
+
+        try:
+            for _ in range(max_steps):
+                response = self.provider.chat(self.messages, tools=tools)
+                if response.tool_calls:
+                    self.messages.append(
+                        ChatMessage(
+                            role="assistant",
+                            content=response.content,
+                            tool_calls=response.tool_calls,
+                        )
+                    )
+                    for call in response.tool_calls:
+                        try:
+                            tool_output = self.registry.execute(call.name, call.arguments)
+                        except ToolExecutionError as exc:
+                            tool_output = {"error": str(exc)}
+                        self.messages.append(
+                            ChatMessage(
+                                role="tool",
+                                tool_call_id=call.id,
+                                name=call.name,
+                                content=json.dumps(tool_output),
+                            )
+                        )
+                    continue
+
+                if response.content and response.content.strip():
+                    self.messages.append(ChatMessage(role="assistant", content=response.content))
+                    return response.content
+
+                raise AIProviderError("AI returned an empty response with no tool calls.")
+
+            raise AIOrchestrationError(
+                f"AI did not complete response within {max_steps} tool-call steps."
+            )
+        except Exception:
+            del self.messages[turn_start_len:]
+            raise

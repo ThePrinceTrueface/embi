@@ -24,7 +24,17 @@ runner = CliRunner()
 def test_cli_help() -> None:
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for cmd in ("download", "inspect", "config", "setup", "doctor", "version", "help"):
+    for cmd in (
+        "download",
+        "inspect",
+        "ask",
+        "chat",
+        "config",
+        "setup",
+        "doctor",
+        "version",
+        "help",
+    ):
         assert cmd in result.output
 
 
@@ -261,3 +271,77 @@ def test_cli_ask_executes_validated_plan(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     assert res.exit_code == 0
     assert "Download complete" in res.output
+
+
+def test_cli_chat_interactive_session_retains_context_and_exits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        '[ai]\nenabled = true\nprovider = "gemini"\nmodel = "gemini-2.5-flash"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    from embi.ai.schemas import AIResponse, ToolCall
+
+    sample_media = NormalizedMedia(
+        id="xxxx",
+        title="Course",
+        url="https://youtube.com/watch?v=xxxx",
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+            )
+        ],
+    )
+    sample_result = DownloadResult(
+        success=True,
+        output_files=[str(tmp_path / "course.mp4")],
+    )
+
+    responses = [
+        AIResponse(content="Video inspected: 720p MP4 is available."),
+        AIResponse(
+            tool_calls=[
+                ToolCall(
+                    id="tc1",
+                    name="execute_download",
+                    arguments={"url": "https://youtube.com/watch?v=xxxx", "resolution": "720p"},
+                )
+            ]
+        ),
+        AIResponse(content="Downloaded 720p video."),
+    ]
+
+    with (
+        patch("embi.ai.provider.OpenAICompatibleProvider.chat", side_effect=responses),
+        patch("embi.cli.commands.media.MediaInspector.inspect", return_value=sample_media),
+        patch("embi.cli.commands.media.DownloadExecutor.execute", return_value=sample_result),
+    ):
+        res = runner.invoke(
+            app,
+            ["chat", "--auto"],
+            input="Inspect https://youtube.com/watch?v=xxxx\nDownload it in 720p\nexit\n",
+        )
+
+    assert res.exit_code == 0
+    assert "Video inspected: 720p MP4 is available." in res.output
+    assert "Download complete" in res.output
+    assert "Downloaded 720p video." in res.output
+    assert "Chat session ended." in res.output
+
+
+def test_cli_chat_non_interactive_requires_prompt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(tmp_path / "config.toml"))
+    res = runner.invoke(app, ["chat", "-n"])
+    assert res.exit_code == 1
+    assert "ERROR" in res.output

@@ -6,11 +6,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from embi.ai.orchestrator import AIOrchestrationError, AIOrchestrator
+from embi.ai.orchestrator import AIChatSession, AIOrchestrationError, AIOrchestrator
 from embi.ai.provider import AIProviderError, AITimeoutError, create_ai_provider
 from embi.ai.schemas import AIResponse, ChatMessage, ToolCall, ToolDefinition
 from embi.ai.tool_registry import ToolExecutionError, ToolRegistry
 from embi.config.settings import AIConfig, EmbiConfig
+from embi.execution.executor import DownloadExecutor
 from embi.media.inspector import MediaInspector
 from embi.media.models import (
     AvailabilityState,
@@ -19,7 +20,7 @@ from embi.media.models import (
     NormalizedMedia,
     NormalizedSubtitles,
 )
-from embi.planning.models import PlanStatus
+from embi.planning.models import DownloadResult, PlanStatus
 
 
 def _sample_media() -> NormalizedMedia:
@@ -53,6 +54,7 @@ def _sample_media() -> NormalizedMedia:
 class _StubProvider:
     def __init__(self, responses: list[AIResponse | Exception]) -> None:
         self._responses = list(responses)
+        self.recorded_messages: list[list[ChatMessage]] = []
 
     def chat(
         self,
@@ -60,6 +62,7 @@ class _StubProvider:
         *,
         tools: list[ToolDefinition] | None = None,
     ) -> AIResponse:
+        self.recorded_messages.append(list(messages))
         item = self._responses.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -198,3 +201,110 @@ def test_create_ai_provider_supports_openrouter(monkeypatch: pytest.MonkeyPatch)
     assert provider.base_url == "https://openrouter.ai/api/v1"
     assert provider.model == "openai/gpt-4o"
     assert provider.api_key == "or-test-key"
+
+
+def test_tool_registry_scopes_execution_tools() -> None:
+    inspector = MagicMock(spec=MediaInspector)
+    read_only_registry = ToolRegistry(inspector=inspector, config=EmbiConfig())
+    read_only_names = {tool.name for tool in read_only_registry.definitions()}
+    assert "inspect_media" in read_only_names
+    assert "execute_download" not in read_only_names
+    assert "plan_download" not in read_only_names
+    assert "run_diagnostics" not in read_only_names
+
+    chat_registry = ToolRegistry(inspector=inspector, config=EmbiConfig(), allow_execution=True)
+    chat_names = {tool.name for tool in chat_registry.definitions()}
+    assert {"plan_download", "execute_download", "run_diagnostics"}.issubset(chat_names)
+
+    with pytest.raises(ToolExecutionError, match="Unknown or disallowed"):
+        chat_registry.execute("run_shell", {"cmd": "echo pwned"})
+
+
+def test_chat_session_retains_history_and_executes_authorized_download(tmp_path: Path) -> None:
+    media = _sample_media()
+    inspector = MagicMock(spec=MediaInspector)
+    inspector.inspect.return_value = media
+
+    executor = MagicMock(spec=DownloadExecutor)
+    executor.execute.return_value = DownloadResult(
+        success=True,
+        output_files=[str(tmp_path / "Python Tutorial.mp4")],
+    )
+
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path)
+    registry = ToolRegistry(
+        inspector=inspector,
+        config=cfg,
+        allow_execution=True,
+        executor=executor,
+        interactive=True,
+        auto=True,
+    )
+
+    provider = _StubProvider(
+        [
+            AIResponse(
+                tool_calls=[ToolCall(id="tc1", name="inspect_media", arguments={"url": media.url})]
+            ),
+            AIResponse(content="French audio (fr) and 720p MP4 are available."),
+            AIResponse(
+                tool_calls=[
+                    ToolCall(
+                        id="tc2",
+                        name="execute_download",
+                        arguments={
+                            "url": media.url,
+                            "mode": "video",
+                            "resolution": "720p",
+                            "audio_language": "fr",
+                            "container": "mp4",
+                        },
+                    )
+                ]
+            ),
+            AIResponse(content="Download finished successfully."),
+        ]
+    )
+
+    session = AIChatSession(provider=provider, registry=registry, config=cfg)
+
+    reply1 = session.send(f"Inspect {media.url}")
+    assert "720p" in reply1
+
+    reply2 = session.send("Download it in French 720p")
+    assert "finished" in reply2.lower()
+    executor.execute.assert_called_once()
+    # Turn 2 must receive turn 1 history (system, user1, assistant+tc1, tool1, assistant1, user2)
+    assert len(provider.recorded_messages[2]) >= 6
+    assert any(
+        msg.role == "assistant" and "720p MP4" in (msg.content or "")
+        for msg in provider.recorded_messages[2]
+    )
+
+
+def test_chat_session_runs_diagnostics_and_rolls_back_failed_turn(tmp_path: Path) -> None:
+    inspector = MagicMock(spec=MediaInspector)
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path)
+    registry = ToolRegistry(
+        inspector=inspector,
+        config=cfg,
+        allow_execution=True,
+        config_path=tmp_path / "config.toml",
+    )
+    provider = _StubProvider(
+        [
+            AIResponse(tool_calls=[ToolCall(id="tc1", name="run_diagnostics", arguments={})]),
+            AIResponse(content="Diagnostics look good."),
+            AITimeoutError("timed out"),
+        ]
+    )
+
+    session = AIChatSession(provider=provider, registry=registry, config=cfg)
+    assert session.send("Check system health") == "Diagnostics look good."
+    history_len = len(session.messages)
+
+    with pytest.raises(AITimeoutError):
+        session.send("This turn fails")
+    assert len(session.messages) == history_len
