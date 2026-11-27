@@ -57,7 +57,7 @@ On Windows, `embi-ai setup` automatically searches both `PATH` and common instal
 | **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |
 | **Download** | `-sl`, `--subtitle-language TEXT` | Default subtitle language(s) (repeatable) |
 | **AI** | `--ai / --no-ai` | Enable or disable `embi-ai ask` |
-| **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `ollama`, `custom`) |
+| **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `openrouter`, `ollama`, `custom`) |
 | **AI** | `--ai-model TEXT` | Model identifier (auto-suggested per provider) |
 | **AI** | `--ai-base-url URL` | Custom OpenAI-compatible base URL |
 
@@ -119,6 +119,7 @@ uv run embi-ai ask "Download https://youtube.com/watch?v=xxxx in French, 720p, w
 Supported providers out of the box:
 - `gemini` (`GEMINI_API_KEY` or `EMBI_AI_API_KEY`)
 - `openai` (`OPENAI_API_KEY` or `EMBI_AI_API_KEY`)
+- `openrouter` (`OPENROUTER_API_KEY` or `EMBI_AI_API_KEY`, base URL `https://openrouter.ai/api/v1`)
 - `ollama` (local `http://localhost:11434/v1`, no API key required)
 - Any OpenAI-compatible endpoint via `[ai] base_url`
 

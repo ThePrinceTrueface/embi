@@ -32,12 +32,14 @@ class AIProvider(Protocol):
 
 _PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
+    "openrouter": "https://openrouter.ai/api/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
     "ollama": "http://localhost:11434/v1",
 }
 
 _PROVIDER_DEFAULT_MODELS: dict[str, str] = {
     "openai": "gpt-4o-mini",
+    "openrouter": "openai/gpt-4o-mini",
     "gemini": "gemini-2.5-flash",
     "ollama": "llama3.2",
 }
@@ -45,6 +47,7 @@ _PROVIDER_DEFAULT_MODELS: dict[str, str] = {
 _PROVIDER_API_KEY_ENVS: dict[str, tuple[str, ...]] = {
     "gemini": ("EMBI_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"),
     "openai": ("EMBI_AI_API_KEY", "OPENAI_API_KEY"),
+    "openrouter": ("EMBI_AI_API_KEY", "OPENROUTER_API_KEY"),
     "ollama": ("EMBI_AI_API_KEY",),
 }
 
