@@ -245,6 +245,7 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
                 media,
                 ffmpeg_available=ffmpeg_ok,
                 progress_callback=_on_progress,
+                filename_style=config.output.filename_style,
                 filename_template=config.output.filename_template,
             )
         except ValidationErrorDetail as exc:
@@ -355,6 +356,7 @@ def ask_command(
             plan,
             outcome.media,
             ffmpeg_available=ffmpeg_ok,
+            filename_style=config.output.filename_style,
             filename_template=config.output.filename_template,
         )
     except ValidationErrorDetail as exc:

@@ -58,6 +58,29 @@ def test_executor_downloads_and_reports_files(tmp_path: Path) -> None:
     assert out_file in result.output_files
 
 
+def test_adapter_download_filename_styles(tmp_path: Path) -> None:
+    from embi.config.settings import FilenameStyle
+
+    _, plan = _sample_media_and_plan(tmp_path)
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+    mock_ydl.extract_info.return_value = {
+        "requested_downloads": [{"filepath": str(tmp_path / "Test [Arte].mp4")}]
+    }
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        adapter = YtDlpAdapter()
+        adapter.download(plan, filename_style=FilenameStyle.TITLE_BRACKETS)
+        assert ydl_cls.call_args.args[0]["outtmpl"] == str(
+            tmp_path / "%(title)s%(channel,uploader& [{}]|)s.%(ext)s"
+        )
+
+        adapter.download(plan, filename_style=FilenameStyle.TITLE_PARENS)
+        assert ydl_cls.call_args.args[0]["outtmpl"] == str(
+            tmp_path / "%(title)s%(channel,uploader& ({})|)s.%(ext)s"
+        )
+
+
 def test_adapter_download_supports_cancellation(tmp_path: Path) -> None:
     _, plan = _sample_media_and_plan(tmp_path)
     cancel_event = threading.Event()

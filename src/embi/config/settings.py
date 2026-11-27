@@ -1,10 +1,19 @@
 """Pydantic configuration schemas for Embi AI."""
 
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from embi.planning.models import MediaMode, SubtitleSourcePolicy, ThumbnailMode
+
+
+class FilenameStyle(StrEnum):
+    """Supported default filename styles when no explicit -o name is provided."""
+
+    TITLE = "title"
+    TITLE_BRACKETS = "title_brackets"
+    TITLE_PARENS = "title_parens"
 
 
 class ToolsConfig(BaseModel):
@@ -56,6 +65,7 @@ class OutputConfig(BaseModel):
     """Default output directory and filename template."""
 
     directory: str = "./downloads"
+    filename_style: FilenameStyle = FilenameStyle.TITLE
     filename_template: str = "{title}"
 
 

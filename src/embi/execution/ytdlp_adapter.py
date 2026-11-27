@@ -8,6 +8,7 @@ from typing import Any
 import yt_dlp
 from yt_dlp.utils import DownloadError, ExtractorError
 
+from embi.config.settings import FilenameStyle
 from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, ThumbnailMode
 
 
@@ -30,9 +31,29 @@ def _build_format_selector(plan: DownloadPlan) -> str:
     return plan.video_format_id or "bestvideo+bestaudio/best"
 
 
+_FILENAME_STYLE_TEMPLATES: dict[FilenameStyle, str] = {
+    FilenameStyle.TITLE: "{title}",
+    FilenameStyle.TITLE_BRACKETS: "{title}{channel_brackets}",
+    FilenameStyle.TITLE_PARENS: "{title}{channel_parens}",
+}
+
+
+def _resolve_filename_template(filename_style: FilenameStyle, filename_template: str) -> str:
+    """Resolve the active filename template, keeping custom overrides intact."""
+    if filename_template and filename_template != "{title}":
+        return filename_template
+    return _FILENAME_STYLE_TEMPLATES.get(filename_style, "{title}")
+
+
 def _to_ytdlp_template(template: str) -> str:
     """Convert Embi filename placeholders to yt-dlp outtmpl syntax."""
-    return template.replace("{title}", "%(title)s").replace("{id}", "%(id)s")
+    return (
+        template.replace("{title}", "%(title)s")
+        .replace("{id}", "%(id)s")
+        .replace("{channel_brackets}", "%(channel,uploader& [{}]|)s")
+        .replace("{channel_parens}", "%(channel,uploader& ({})|)s")
+        .replace("{channel}", "%(channel,uploader|)s")
+    )
 
 
 class YtDlpAdapter:
@@ -69,14 +90,16 @@ class YtDlpAdapter:
         *,
         progress_callback: ProgressCallback | None = None,
         cancel_event: threading.Event | None = None,
+        filename_style: FilenameStyle = FilenameStyle.TITLE,
         filename_template: str = "{title}",
     ) -> DownloadResult:
         """Execute a validated DownloadPlan using yt-dlp's Python API."""
         output_dir = Path(plan.output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
+        resolved_template = _resolve_filename_template(filename_style, filename_template)
         stem = (
-            plan.output_filename if plan.output_filename else _to_ytdlp_template(filename_template)
+            plan.output_filename if plan.output_filename else _to_ytdlp_template(resolved_template)
         )
         outtmpl = str(output_dir / f"{stem}.%(ext)s")
 

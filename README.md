@@ -156,6 +156,11 @@ uv run embi-ai config edit
 uv run embi-ai config reset
 ```
 
+Default output filenames can be configured via `output.filename_style` (or `embi-ai setup --only download --filename-style <style>`):
+- `title` (default): `<title>.<ext>`
+- `title_brackets`: `<title> [<channel>].<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
+- `title_parens`: `<title> (<channel>).<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
+
 ## Testing & Packaging
 
 ```powershell

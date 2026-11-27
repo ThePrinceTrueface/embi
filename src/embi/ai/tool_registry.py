@@ -417,6 +417,7 @@ class ToolRegistry:
                 plan,
                 media,
                 ffmpeg_available=ffmpeg_ok,
+                filename_style=self.config.output.filename_style,
                 filename_template=self.config.output.filename_template,
             )
         except ValidationErrorDetail as exc:
