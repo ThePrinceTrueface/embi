@@ -1,0 +1,24 @@
+# Python & uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Testing & linting
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment & IDE
+.env
+.env.*
+.vscode/
+.idea/
+
+# IDE session files
+*.session.code.cmd

@@ -1,0 +1,263 @@
+"""Unit tests for the Embi AI CLI hierarchy, aliases, and configuration commands."""
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from typer.testing import CliRunner
+
+from embi import __version__
+from embi.cli.app import app
+from embi.execution.ytdlp_adapter import YtDlpError
+from embi.media.models import (
+    AvailabilityState,
+    NormalizedAudioTrack,
+    NormalizedFormat,
+    NormalizedMedia,
+    NormalizedSubtitles,
+)
+from embi.planning.models import DownloadResult
+
+runner = CliRunner()
+
+
+def test_cli_help() -> None:
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    for cmd in ("download", "inspect", "config", "setup", "doctor", "version", "help"):
+        assert cmd in result.output
+
+
+def test_cli_version_command() -> None:
+    result = runner.invoke(app, ["version"])
+    assert result.exit_code == 0
+    assert __version__ in result.output
+
+
+def test_cli_version_flag() -> None:
+    result = runner.invoke(app, ["--version"])
+    assert result.exit_code == 0
+    assert __version__ in result.output
+
+
+def test_cli_help_command() -> None:
+    result = runner.invoke(app, ["help"])
+    assert result.exit_code == 0
+    assert "Embi AI" in result.output
+
+
+def test_cli_download_parses_aliases(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(tmp_path / "config.toml"))
+    sample_media = NormalizedMedia(
+        id="xxxx",
+        title="Course",
+        url="https://youtube.com/watch?v=xxxx",
+        thumbnail_available=AvailabilityState.AVAILABLE,
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=False,
+            ),
+            NormalizedFormat(
+                format_id="140",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+            ),
+        ],
+        audio_tracks=[NormalizedAudioTrack(language="fr", codec="aac", format_ids=["140"])],
+        audio_availability=AvailabilityState.AVAILABLE,
+        subtitles=NormalizedSubtitles(
+            manual={"fr": ["srt"]},
+            availability=AvailabilityState.AVAILABLE,
+        ),
+    )
+    sample_result = DownloadResult(
+        success=True,
+        output_files=[str(tmp_path / "out" / "course.mp4")],
+    )
+
+    with (
+        patch("embi.cli.commands.media.MediaInspector.inspect", return_value=sample_media),
+        patch("embi.cli.commands.media.DownloadExecutor.execute", return_value=sample_result),
+    ):
+        result = runner.invoke(
+            app,
+            [
+                "download",
+                "https://youtube.com/watch?v=xxxx",
+                "-l",
+                "fr",
+                "-vf",
+                "mp4",
+                "-t",
+                "-q",
+                "720p",
+                "-s",
+                "-sf",
+                "srt",
+                "-sl",
+                "fr",
+                "-sa",
+                "-o",
+                "course",
+                "-p",
+                str(tmp_path / "out"),
+                "-c",
+                "-n",
+                "-d",
+            ],
+        )
+    assert result.exit_code == 0
+    assert "720p" in result.output or "22" in result.output
+    assert "Download complete" in result.output
+
+
+def test_cli_download_rejects_conflicting_audio_and_video(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(tmp_path / "config.toml"))
+    result = runner.invoke(app, ["download", "https://youtube.com/watch?v=xxxx", "-a", "-v"])
+    assert result.exit_code == 1
+    assert "ERROR" in result.output
+
+
+def test_cli_download_rejects_invalid_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(tmp_path / "config.toml"))
+    result = runner.invoke(app, ["download", "not-a-url"])
+    assert result.exit_code == 1
+    assert "ERROR" in result.output
+
+
+def test_cli_inspect_valid_and_invalid_url() -> None:
+    sample_media = NormalizedMedia(
+        id="xxxx",
+        title="Sample Video",
+        url="https://youtube.com/watch?v=xxxx",
+        source="Youtube",
+        duration_seconds=90,
+        thumbnail_available=AvailabilityState.AVAILABLE,
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                video_codec="h264",
+                has_video=True,
+                has_audio=True,
+            )
+        ],
+        audio_tracks=[NormalizedAudioTrack(language="fr", codec="aac", format_ids=["22"])],
+        audio_availability=AvailabilityState.AVAILABLE,
+        subtitles=NormalizedSubtitles(
+            manual={"fr": ["srt"]},
+            automatic={"en": ["vtt"]},
+            availability=AvailabilityState.AVAILABLE,
+        ),
+    )
+    with patch("embi.cli.commands.media.MediaInspector.inspect", return_value=sample_media):
+        ok = runner.invoke(app, ["inspect", "https://youtube.com/watch?v=xxxx"])
+    assert ok.exit_code == 0
+    assert "Sample Video" in ok.output
+    assert "720p" in ok.output
+    assert "Inspection complete" in ok.output
+
+    with patch(
+        "embi.cli.commands.media.MediaInspector.inspect",
+        side_effect=YtDlpError("Network error"),
+    ):
+        err = runner.invoke(app, ["inspect", "https://youtube.com/watch?v=xxxx"])
+    assert err.exit_code == 1
+    assert "ERROR" in err.output
+
+    bad = runner.invoke(app, ["inspect", "ftp://example.com/file"])
+    assert bad.exit_code == 1
+
+
+def test_cli_config_show_and_reset(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+
+    show_res = runner.invoke(app, ["config", "show"])
+    assert show_res.exit_code == 0
+    assert "best-compatible" in show_res.output
+
+    # Create config file first, then test confirmation abort
+    cfg_path.write_text('[download]\nquality = "480p"\n', encoding="utf-8")
+    abort_res = runner.invoke(app, ["config", "reset"], input="n\n")
+    assert abort_res.exit_code == 0
+    assert "CANCELLED" in abort_res.output
+    assert "480p" in cfg_path.read_text(encoding="utf-8")
+
+    # Confirm reset with --yes
+    reset_res = runner.invoke(app, ["config", "reset", "--yes"])
+    assert reset_res.exit_code == 0
+    assert "SUCCESS" in reset_res.output
+    assert "best-compatible" in cfg_path.read_text(encoding="utf-8")
+
+
+def test_cli_setup_and_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(tmp_path / "config.toml"))
+    with patch("embi.cli.commands.system.resolve_binary_path", return_value=None):
+        assert runner.invoke(app, ["setup", "--non-interactive"]).exit_code == 0
+    assert runner.invoke(app, ["doctor"]).exit_code == 0
+
+
+def test_cli_ask_fails_cleanly_when_ai_disabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(tmp_path / "config.toml"))
+    res = runner.invoke(app, ["ask", "Download this video in 720p"])
+    assert res.exit_code == 1
+    assert "ERROR" in res.output
+
+
+def test_cli_ask_executes_validated_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        '[ai]\nenabled = true\nprovider = "gemini"\nmodel = "gemini-2.5-flash"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    sample_media = NormalizedMedia(
+        id="xxxx",
+        title="Course",
+        url="https://youtube.com/watch?v=xxxx",
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+            )
+        ],
+    )
+    sample_result = DownloadResult(
+        success=True,
+        output_files=[str(tmp_path / "course.mp4")],
+    )
+
+    from embi.ai.schemas import AIResponse
+
+    with (
+        patch(
+            "embi.ai.provider.OpenAICompatibleProvider.chat",
+            return_value=AIResponse(
+                content='{"url": "https://youtube.com/watch?v=xxxx", "resolution": "720p"}'
+            ),
+        ),
+        patch("embi.cli.commands.media.MediaInspector.inspect", return_value=sample_media),
+        patch("embi.cli.commands.media.DownloadExecutor.execute", return_value=sample_result),
+    ):
+        res = runner.invoke(app, ["ask", "Download 720p", "--auto"])
+
+    assert res.exit_code == 0
+    assert "Download complete" in res.output
