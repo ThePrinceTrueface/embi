@@ -1,0 +1,182 @@
+"""Four-level deterministic preference resolver."""
+
+from embi.config.settings import EmbiConfig
+from embi.media.models import AvailabilityState, NormalizedFormat, NormalizedMedia
+from embi.planning.fallback import resolve_subtitles_with_fallback, resolve_video_with_fallback
+from embi.planning.models import (
+    DownloadPlan,
+    MediaMode,
+    MediaRequest,
+    PlanStatus,
+    ResolutionLevel,
+)
+
+_LEVEL_RANK: dict[ResolutionLevel, int] = {
+    ResolutionLevel.EXACT_MATCH: 0,
+    ResolutionLevel.LOW_IMPACT_ALTERNATIVE: 1,
+    ResolutionLevel.MATERIAL_COMPROMISE: 2,
+    ResolutionLevel.IMPOSSIBLE: 3,
+}
+
+
+def _worst_level(a: ResolutionLevel, b: ResolutionLevel) -> ResolutionLevel:
+    return a if _LEVEL_RANK[a] >= _LEVEL_RANK[b] else b
+
+
+def _select_audio_format(
+    media: NormalizedMedia, requested_language: str | None
+) -> tuple[NormalizedFormat | None, str | None]:
+    audio_formats = [fmt for fmt in media.formats if fmt.has_audio]
+    if not audio_formats:
+        return None, "No audio formats are available for this media."
+
+    if requested_language and requested_language != "original":
+        matching_ids = {
+            fid
+            for track in media.audio_tracks
+            if track.language == requested_language
+            for fid in track.format_ids
+        }
+        matching = [fmt for fmt in audio_formats if fmt.format_id in matching_ids]
+        if not matching:
+            available = sorted({t.language for t in media.audio_tracks if t.language is not None})
+            avail_text = ", ".join(available) if available else "none detected"
+            return (
+                None,
+                f"Requested audio language '{requested_language}' is unavailable "
+                f"(available: {avail_text}).",
+            )
+        audio_formats = matching
+
+    audio_formats.sort(key=lambda f: (not f.has_video, f.tbr_kbps or 0.0), reverse=True)
+    return audio_formats[0], None
+
+
+def resolve_plan(
+    request: MediaRequest,
+    media: NormalizedMedia,
+    config: EmbiConfig | None = None,
+) -> DownloadPlan:
+    """Resolve user preferences against NormalizedMedia using deterministic policies."""
+    cfg = config if config is not None else EmbiConfig()
+    actions: list[str] = []
+    warnings: list[str] = []
+    deviations: list[str] = []
+    overall_level = ResolutionLevel.EXACT_MATCH
+
+    video_fmt: NormalizedFormat | None = None
+    audio_fmt: NormalizedFormat | None = None
+
+    if request.mode == MediaMode.VIDEO:
+        video_outcome = resolve_video_with_fallback(
+            media, request.resolution, request.container, cfg.resolution
+        )
+        if video_outcome.level == ResolutionLevel.IMPOSSIBLE or video_outcome.format is None:
+            return DownloadPlan(
+                status=PlanStatus.INFEASIBLE,
+                url=media.url,
+                media_type=request.mode,
+                output_dir=request.output_dir,
+                output_filename=request.output_filename,
+                resolution_level=ResolutionLevel.IMPOSSIBLE,
+                reason=video_outcome.reason,
+            )
+        video_fmt = video_outcome.format
+        overall_level = _worst_level(overall_level, video_outcome.level)
+        deviations.extend(video_outcome.deviations)
+        actions.append("download_video")
+
+        if not video_fmt.has_audio or (
+            request.audio_language and request.audio_language != "original"
+        ):
+            audio_fmt, audio_err = _select_audio_format(media, request.audio_language)
+            if audio_err is not None:
+                return DownloadPlan(
+                    status=PlanStatus.INFEASIBLE,
+                    url=media.url,
+                    media_type=request.mode,
+                    output_dir=request.output_dir,
+                    output_filename=request.output_filename,
+                    resolution_level=ResolutionLevel.IMPOSSIBLE,
+                    reason=audio_err,
+                )
+            if audio_fmt is not None and audio_fmt.format_id != video_fmt.format_id:
+                actions.append("download_audio")
+    else:
+        audio_fmt, audio_err = _select_audio_format(media, request.audio_language)
+        if audio_err is not None or audio_fmt is None:
+            return DownloadPlan(
+                status=PlanStatus.INFEASIBLE,
+                url=media.url,
+                media_type=request.mode,
+                output_dir=request.output_dir,
+                output_filename=request.output_filename,
+                resolution_level=ResolutionLevel.IMPOSSIBLE,
+                reason=audio_err or "No audio format available.",
+            )
+        actions.append("download_audio")
+
+    sub_outcome = resolve_subtitles_with_fallback(media, request, cfg.subtitles)
+    if sub_outcome.level == ResolutionLevel.IMPOSSIBLE:
+        return DownloadPlan(
+            status=PlanStatus.INFEASIBLE,
+            url=media.url,
+            media_type=request.mode,
+            output_dir=request.output_dir,
+            output_filename=request.output_filename,
+            resolution_level=ResolutionLevel.IMPOSSIBLE,
+            reason=sub_outcome.reason,
+        )
+    overall_level = _worst_level(overall_level, sub_outcome.level)
+    warnings.extend(sub_outcome.warnings)
+    deviations.extend(sub_outcome.deviations)
+    if sub_outcome.languages:
+        actions.append("download_subtitles")
+
+    include_thumbnail = request.thumbnail
+    if include_thumbnail and media.thumbnail_available == AvailabilityState.UNAVAILABLE:
+        warnings.append("Thumbnail requested but none is available from source.")
+        include_thumbnail = False
+    elif include_thumbnail:
+        actions.append("download_thumbnail")
+
+    requires_confirmation = False
+    status = PlanStatus.READY
+    if overall_level == ResolutionLevel.MATERIAL_COMPROMISE and not request.auto:
+        if request.interactive and cfg.interaction.fallback_confirmation:
+            requires_confirmation = True
+            status = PlanStatus.NEEDS_CONFIRMATION
+        elif not request.interactive:
+            return DownloadPlan(
+                status=PlanStatus.INFEASIBLE,
+                url=media.url,
+                media_type=request.mode,
+                output_dir=request.output_dir,
+                output_filename=request.output_filename,
+                resolution_level=ResolutionLevel.MATERIAL_COMPROMISE,
+                deviations=deviations,
+                reason=(
+                    "Material compromise requires confirmation, but non-interactive mode is active."
+                ),
+            )
+
+    return DownloadPlan(
+        status=status,
+        url=media.url,
+        media_type=request.mode,
+        video_format_id=video_fmt.format_id if video_fmt else None,
+        audio_format_id=audio_fmt.format_id if audio_fmt else None,
+        container=request.container,
+        subtitle_languages=sub_outcome.languages,
+        subtitle_format=request.subtitles.format if sub_outcome.languages else None,
+        include_auto_subtitles=sub_outcome.include_auto,
+        thumbnail=include_thumbnail,
+        embed_metadata=request.embed_metadata,
+        output_dir=request.output_dir,
+        output_filename=request.output_filename,
+        actions=actions,
+        warnings=warnings,
+        deviations=deviations,
+        resolution_level=overall_level,
+        requires_confirmation=requires_confirmation,
+    )

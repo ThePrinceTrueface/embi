@@ -1,0 +1,209 @@
+"""Deterministic fallback policies for video resolution, audio language, and subtitles."""
+
+import re
+from dataclasses import dataclass, field
+
+from embi.config.settings import ResolutionConfig, SubtitlesConfig
+from embi.media.models import NormalizedFormat, NormalizedMedia
+from embi.planning.models import MediaRequest, ResolutionLevel, SubtitleSourcePolicy
+
+
+def _parse_height(resolution: str | None) -> int | None:
+    if not resolution or resolution == "best-compatible":
+        return None
+    match = re.search(r"(\d+)", resolution)
+    return int(match.group(1)) if match else None
+
+
+def _rank_video_candidates(
+    candidates: list[NormalizedFormat], container: str | None
+) -> list[NormalizedFormat]:
+    if container:
+        exact_container = [fmt for fmt in candidates if fmt.container == container]
+        if exact_container:
+            candidates = exact_container
+    return sorted(
+        candidates,
+        key=lambda f: (f.has_audio, f.height or 0, f.tbr_kbps or 0.0),
+        reverse=True,
+    )
+
+
+@dataclass
+class VideoResolutionOutcome:
+    """Outcome of video format resolution."""
+
+    format: NormalizedFormat | None
+    level: ResolutionLevel
+    deviations: list[str] = field(default_factory=list)
+    reason: str | None = None
+
+
+def resolve_video_with_fallback(
+    media: NormalizedMedia,
+    requested_resolution: str | None,
+    container: str | None,
+    policy: ResolutionConfig,
+) -> VideoResolutionOutcome:
+    """Resolve a video format according to exact match and configured fallback policy."""
+    video_formats = [fmt for fmt in media.formats if fmt.has_video]
+    if not video_formats:
+        return VideoResolutionOutcome(
+            format=None,
+            level=ResolutionLevel.IMPOSSIBLE,
+            reason="No video formats are available for this media.",
+        )
+
+    if not requested_resolution or requested_resolution == "best-compatible":
+        ranked = _rank_video_candidates(video_formats, container)
+        return VideoResolutionOutcome(format=ranked[0], level=ResolutionLevel.EXACT_MATCH)
+
+    exact = [fmt for fmt in video_formats if fmt.resolution == requested_resolution]
+    if exact:
+        ranked = _rank_video_candidates(exact, container)
+        return VideoResolutionOutcome(format=ranked[0], level=ResolutionLevel.EXACT_MATCH)
+
+    target_height = _parse_height(requested_resolution)
+    if target_height is None or policy.strategy == "exact":
+        return VideoResolutionOutcome(
+            format=None,
+            level=ResolutionLevel.IMPOSSIBLE,
+            reason=f"Requested resolution '{requested_resolution}' is unavailable.",
+        )
+
+    lower = [fmt for fmt in video_formats if fmt.height is not None and fmt.height < target_height]
+    higher = [fmt for fmt in video_formats if fmt.height is not None and fmt.height > target_height]
+
+    if policy.strategy == "closest-lower" and lower:
+        # Highest available resolution below target
+        max_lower_height = max(fmt.height for fmt in lower if fmt.height is not None)
+        best_lower = _rank_video_candidates(
+            [fmt for fmt in lower if fmt.height == max_lower_height], container
+        )[0]
+        return VideoResolutionOutcome(
+            format=best_lower,
+            level=ResolutionLevel.LOW_IMPACT_ALTERNATIVE,
+            deviations=[
+                f"Requested {requested_resolution} unavailable; "
+                f"using closest lower ({best_lower.resolution})."
+            ],
+        )
+
+    if (policy.strategy == "closest-higher" or not lower) and policy.allow_higher and higher:
+        min_higher_height = min(fmt.height for fmt in higher if fmt.height is not None)
+        best_higher = _rank_video_candidates(
+            [fmt for fmt in higher if fmt.height == min_higher_height], container
+        )[0]
+        level = (
+            ResolutionLevel.MATERIAL_COMPROMISE
+            if policy.confirm_on_upgrade
+            else ResolutionLevel.LOW_IMPACT_ALTERNATIVE
+        )
+        return VideoResolutionOutcome(
+            format=best_higher,
+            level=level,
+            deviations=[
+                f"Requested {requested_resolution} unavailable; "
+                f"upgrading to {best_higher.resolution}."
+            ],
+        )
+
+    return VideoResolutionOutcome(
+        format=None,
+        level=ResolutionLevel.IMPOSSIBLE,
+        reason=f"No compatible video format found for '{requested_resolution}'.",
+    )
+
+
+@dataclass
+class SubtitleResolutionOutcome:
+    """Outcome of subtitle resolution."""
+
+    languages: list[str]
+    include_auto: bool
+    level: ResolutionLevel
+    warnings: list[str] = field(default_factory=list)
+    deviations: list[str] = field(default_factory=list)
+    reason: str | None = None
+
+
+def resolve_subtitles_with_fallback(
+    media: NormalizedMedia,
+    request: MediaRequest,
+    subtitles_config: SubtitlesConfig,
+) -> SubtitleResolutionOutcome:
+    """Resolve subtitle languages while respecting manual vs. automatic policies."""
+    if not request.subtitles.enabled:
+        return SubtitleResolutionOutcome(
+            languages=[], include_auto=False, level=ResolutionLevel.EXACT_MATCH
+        )
+
+    requested_langs = request.subtitles.languages
+    if not requested_langs:
+        return SubtitleResolutionOutcome(
+            languages=[],
+            include_auto=False,
+            level=ResolutionLevel.EXACT_MATCH,
+            warnings=["Subtitles enabled but no subtitle languages were specified."],
+        )
+
+    selected: list[str] = []
+    use_auto = False
+    level = ResolutionLevel.EXACT_MATCH
+    deviations: list[str] = []
+    warnings: list[str] = []
+
+    for lang in requested_langs:
+        if lang in media.subtitles.manual:
+            selected.append(lang)
+            continue
+
+        if (
+            lang in media.subtitles.automatic
+            and request.subtitles.source_policy != SubtitleSourcePolicy.MANUAL_ONLY
+        ):
+            if (
+                request.subtitles.source_policy == SubtitleSourcePolicy.AUTO_ALLOWED
+                or subtitles_config.auto_generated_allowed
+            ):
+                selected.append(lang)
+                use_auto = True
+                if level == ResolutionLevel.EXACT_MATCH:
+                    level = ResolutionLevel.LOW_IMPACT_ALTERNATIVE
+                warnings.append(f"Using automatic captions for '{lang}'.")
+                continue
+
+            if request.interactive and not request.auto:
+                selected.append(lang)
+                use_auto = True
+                level = ResolutionLevel.MATERIAL_COMPROMISE
+                deviations.append(
+                    f"Manual subtitles for '{lang}' are unavailable; "
+                    "automatic captions are available."
+                )
+                continue
+
+            return SubtitleResolutionOutcome(
+                languages=[],
+                include_auto=False,
+                level=ResolutionLevel.IMPOSSIBLE,
+                reason=(
+                    f"Manual subtitles for '{lang}' are unavailable "
+                    "and auto-captions are disallowed."
+                ),
+            )
+
+        return SubtitleResolutionOutcome(
+            languages=[],
+            include_auto=False,
+            level=ResolutionLevel.IMPOSSIBLE,
+            reason=f"Requested subtitle language '{lang}' is unavailable.",
+        )
+
+    return SubtitleResolutionOutcome(
+        languages=selected,
+        include_auto=use_auto,
+        level=level,
+        warnings=warnings,
+        deviations=deviations,
+    )

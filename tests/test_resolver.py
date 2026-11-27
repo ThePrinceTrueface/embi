@@ -1,0 +1,138 @@
+"""Unit tests for the 4-level resolution engine and fallback policies."""
+
+from embi.config.settings import EmbiConfig
+from embi.media.models import (
+    AvailabilityState,
+    NormalizedAudioTrack,
+    NormalizedFormat,
+    NormalizedMedia,
+    NormalizedSubtitles,
+)
+from embi.planning.models import (
+    MediaMode,
+    MediaRequest,
+    PlanStatus,
+    ResolutionLevel,
+    SubtitlePreferences,
+    SubtitleSourcePolicy,
+)
+from embi.planning.resolver import resolve_plan
+
+
+def _media_with_resolutions(heights: list[int]) -> NormalizedMedia:
+    formats = [
+        NormalizedFormat(
+            format_id=f"v{h}",
+            container="mp4",
+            resolution=f"{h}p",
+            height=h,
+            has_video=True,
+            has_audio=True,
+            tbr_kbps=float(h * 2),
+        )
+        for h in heights
+    ]
+    return NormalizedMedia(
+        id="vid1",
+        title="Test",
+        url="https://youtube.com/watch?v=vid1",
+        formats=formats,
+        audio_tracks=[NormalizedAudioTrack(language="en", codec="aac", format_ids=["v480"])],
+        audio_availability=AvailabilityState.AVAILABLE,
+        subtitles=NormalizedSubtitles(
+            manual={"en": ["srt"]},
+            automatic={"fr": ["vtt"]},
+            availability=AvailabilityState.AVAILABLE,
+        ),
+    )
+
+
+def test_exact_match_requires_no_confirmation() -> None:
+    media = _media_with_resolutions([480, 720, 1080])
+    req = MediaRequest(url=media.url, resolution="720p")
+    plan = resolve_plan(req, media, EmbiConfig())
+    assert plan.status == PlanStatus.READY
+    assert plan.resolution_level == ResolutionLevel.EXACT_MATCH
+    assert plan.requires_confirmation is False
+    assert plan.video_format_id == "v720"
+
+
+def test_closest_lower_fallback_is_low_impact_alternative() -> None:
+    media = _media_with_resolutions([480, 1080])
+    req = MediaRequest(url=media.url, resolution="720p")
+    plan = resolve_plan(req, media, EmbiConfig())
+    assert plan.status == PlanStatus.READY
+    assert plan.resolution_level == ResolutionLevel.LOW_IMPACT_ALTERNATIVE
+    assert plan.video_format_id == "v480"
+    assert plan.requires_confirmation is False
+    assert plan.deviations
+
+
+def test_upgrade_fallback_requires_confirmation_when_interactive() -> None:
+    media = _media_with_resolutions([1080])
+    req = MediaRequest(url=media.url, resolution="720p", interactive=True)
+    plan = resolve_plan(req, media, EmbiConfig())
+    assert plan.status == PlanStatus.NEEDS_CONFIRMATION
+    assert plan.resolution_level == ResolutionLevel.MATERIAL_COMPROMISE
+    assert plan.requires_confirmation is True
+    assert plan.video_format_id == "v1080"
+
+
+def test_upgrade_fallback_fails_in_non_interactive_without_auto() -> None:
+    media = _media_with_resolutions([1080])
+    req = MediaRequest(url=media.url, resolution="720p", interactive=False, auto=False)
+    plan = resolve_plan(req, media, EmbiConfig())
+    assert plan.status == PlanStatus.INFEASIBLE
+
+
+def test_upgrade_fallback_succeeds_with_auto_mode() -> None:
+    media = _media_with_resolutions([1080])
+    req = MediaRequest(url=media.url, resolution="720p", interactive=False, auto=True)
+    plan = resolve_plan(req, media, EmbiConfig())
+    assert plan.status == PlanStatus.READY
+    assert plan.video_format_id == "v1080"
+
+
+def test_manual_first_subtitles_prompt_for_auto_captions_in_interactive() -> None:
+    media = _media_with_resolutions([720])
+    req = MediaRequest(
+        url=media.url,
+        resolution="720p",
+        interactive=True,
+        subtitles=SubtitlePreferences(
+            enabled=True, languages=["fr"], source_policy=SubtitleSourcePolicy.MANUAL_FIRST
+        ),
+    )
+    plan = resolve_plan(req, media, EmbiConfig())
+    assert plan.status == PlanStatus.NEEDS_CONFIRMATION
+    assert plan.resolution_level == ResolutionLevel.MATERIAL_COMPROMISE
+    assert plan.include_auto_subtitles is True
+
+
+def test_manual_first_subtitles_disallowed_in_auto_without_config_opt_in() -> None:
+    media = _media_with_resolutions([720])
+    req = MediaRequest(
+        url=media.url,
+        resolution="720p",
+        interactive=False,
+        auto=True,
+        subtitles=SubtitlePreferences(
+            enabled=True, languages=["fr"], source_policy=SubtitleSourcePolicy.MANUAL_FIRST
+        ),
+    )
+    plan = resolve_plan(req, media, EmbiConfig())
+    assert plan.status == PlanStatus.INFEASIBLE
+
+
+def test_audio_language_never_silently_substituted_even_in_auto() -> None:
+    media = _media_with_resolutions([720])
+    req = MediaRequest(
+        url=media.url,
+        mode=MediaMode.AUDIO,
+        audio_language="es",
+        interactive=False,
+        auto=True,
+    )
+    plan = resolve_plan(req, media, EmbiConfig())
+    assert plan.status == PlanStatus.INFEASIBLE
+    assert "es" in (plan.reason or "")
