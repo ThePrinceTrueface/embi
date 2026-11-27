@@ -6,7 +6,7 @@ import typer
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TransferSpeedColumn
 
 from embi import APP_NAME
-from embi.ai.orchestrator import AIOrchestrationError, AIOrchestrator
+from embi.ai.orchestrator import AIChatSession, AIOrchestrationError, AIOrchestrator
 from embi.ai.provider import AIProviderError, create_ai_provider
 from embi.ai.tool_registry import ToolRegistry
 from embi.cli.arguments import build_media_request
@@ -25,7 +25,7 @@ from embi.execution.executor import DownloadExecutor
 from embi.execution.process import validate_binary
 from embi.execution.ytdlp_adapter import YtDlpError
 from embi.media.inspector import MediaInspector
-from embi.planning.models import PlanStatus, ThumbnailMode
+from embi.planning.models import DownloadPlan, PlanStatus, ThumbnailMode
 from embi.planning.planner import build_download_plan
 from embi.planning.validation import ValidationErrorDetail, validate_media_url
 
@@ -283,3 +283,94 @@ def ask_command(
     render_download_result(result)
     if not result.success:
         raise typer.Exit(code=1)
+
+
+def _confirm_chat_download(_plan: DownloadPlan, needs_fallback_confirm: bool) -> bool:
+    question = (
+        "Accept fallback plan and proceed?"
+        if needs_fallback_confirm
+        else "Execute this AI-planned download?"
+    )
+    return typer.confirm(question, default=not needs_fallback_confirm)
+
+
+def chat_command(
+    prompt: str | None = typer.Argument(
+        None, help="Optional initial message to start the chat session."
+    ),
+    non_interactive: bool = typer.Option(
+        False,
+        "--non-interactive",
+        "-n",
+        help="Run a single prompt without entering interactive chat.",
+    ),
+    auto: bool = typer.Option(
+        False,
+        "--auto",
+        help="Apply configured fallback policies and execute without confirmation.",
+    ),
+) -> None:
+    """Start an interactive AI chat session retaining conversation history for authorized tasks."""
+    if non_interactive and not (prompt and prompt.strip()):
+        render_error("A prompt is required when using --non-interactive.")
+        raise typer.Exit(code=1)
+
+    try:
+        config_manager = ConfigManager()
+        config = config_manager.load()
+        provider = create_ai_provider(config.ai)
+    except (ConfigError, AIProviderError) as exc:
+        render_error("AI chat cannot start.", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    interactive = not non_interactive and config.interaction.mode == "interactive"
+    inspector = MediaInspector()
+    executor = DownloadExecutor()
+    registry = ToolRegistry(
+        inspector=inspector,
+        config=config,
+        allow_execution=True,
+        executor=executor,
+        interactive=interactive,
+        auto=auto,
+        config_path=config_manager.config_path,
+        on_plan=render_plan,
+        confirm_callback=_confirm_chat_download,
+        on_result=render_download_result,
+    )
+    session = AIChatSession(provider=provider, registry=registry, config=config)
+
+    render_header(APP_NAME, "Interactive AI chat (type 'exit' or 'quit' to leave)")
+
+    def _run_turn(message: str) -> bool:
+        try:
+            reply = session.send(message)
+        except (AIProviderError, AIOrchestrationError, YtDlpError) as exc:
+            render_error("AI chat turn failed.", str(exc))
+            return False
+        console.print(f"\n[bold info]Embi >[/bold info] {reply}\n")
+        return True
+
+    if prompt and prompt.strip():
+        ok = _run_turn(prompt.strip())
+        if non_interactive or not interactive:
+            if not ok:
+                raise typer.Exit(code=1)
+            return
+
+    while True:
+        try:
+            user_input = typer.prompt("You", prompt_suffix=" > ")
+        except (typer.Abort, EOFError, KeyboardInterrupt):
+            console.print()
+            render_status("INFO", "Chat session ended.")
+            break
+
+        cleaned = user_input.strip()
+        if not cleaned:
+            continue
+        if cleaned.lower() in {"exit", "quit", "/exit", "/quit", ":q"}:
+            render_status("INFO", "Chat session ended.")
+            break
+
+        _run_turn(cleaned)

@@ -116,6 +116,16 @@ $env:GEMINI_API_KEY="your-api-key"
 uv run embi-ai ask "Download https://youtube.com/watch?v=xxxx in French, 720p, with French subtitles and thumbnail"
 ```
 
+### Interactive AI chat session (`chat`)
+
+Use `chat` for a multi-turn conversation that retains your session history and can execute authorized Embi tasks (media inspection, diagnostics, planning, and downloads):
+
+```powershell
+uv run embi-ai chat
+# Or start with an initial prompt:
+uv run embi-ai chat "Inspect https://youtube.com/watch?v=xxxx and tell me the available audio languages"
+```
+
 Supported providers out of the box:
 - `gemini` (`GEMINI_API_KEY` or `EMBI_AI_API_KEY`)
 - `openai` (`OPENAI_API_KEY` or `EMBI_AI_API_KEY`)
