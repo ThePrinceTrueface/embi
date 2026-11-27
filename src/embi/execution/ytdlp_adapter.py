@@ -1,0 +1,150 @@
+"""yt-dlp Python API adapter for media inspection and download execution."""
+
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import yt_dlp
+from yt_dlp.utils import DownloadError, ExtractorError
+
+from embi.planning.models import DownloadPlan, DownloadResult, MediaMode
+
+
+class YtDlpError(Exception):
+    """Raised when yt-dlp fails to inspect or extract media metadata."""
+
+
+class DownloadCancelledError(Exception):
+    """Raised when an active download is cancelled by the user or caller."""
+
+
+ProgressCallback = Callable[[dict[str, Any]], None]
+
+
+def _build_format_selector(plan: DownloadPlan) -> str:
+    if plan.media_type == MediaMode.AUDIO:
+        return plan.audio_format_id or "bestaudio/best"
+    if plan.video_format_id and plan.audio_format_id:
+        return f"{plan.video_format_id}+{plan.audio_format_id}"
+    return plan.video_format_id or "bestvideo+bestaudio/best"
+
+
+def _to_ytdlp_template(template: str) -> str:
+    """Convert Embi filename placeholders to yt-dlp outtmpl syntax."""
+    return template.replace("{title}", "%(title)s").replace("{id}", "%(id)s")
+
+
+class YtDlpAdapter:
+    """Thin, structured wrapper around yt-dlp's Python API."""
+
+    def __init__(self, *, quiet: bool = True, no_warnings: bool = True) -> None:
+        self.quiet = quiet
+        self.no_warnings = no_warnings
+
+    def inspect(self, url: str) -> dict[str, Any]:
+        """Inspect a media URL without downloading any media files."""
+        options: dict[str, Any] = {
+            "quiet": self.quiet,
+            "no_warnings": self.no_warnings,
+            "skip_download": True,
+            "noplaylist": True,
+            "extract_flat": False,
+        }
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                info = ydl.extract_info(url, download=False)
+        except (DownloadError, ExtractorError) as exc:
+            raise YtDlpError(f"Failed to inspect media URL: {exc}") from exc
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            raise YtDlpError(f"Unexpected yt-dlp error during inspection: {exc}") from exc
+
+        if not isinstance(info, dict):
+            raise YtDlpError("yt-dlp returned no structured metadata for the requested URL.")
+        return info
+
+    def download(
+        self,
+        plan: DownloadPlan,
+        *,
+        progress_callback: ProgressCallback | None = None,
+        cancel_event: threading.Event | None = None,
+        filename_template: str = "{title} [{id}]",
+    ) -> DownloadResult:
+        """Execute a validated DownloadPlan using yt-dlp's Python API."""
+        output_dir = Path(plan.output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        stem = (
+            plan.output_filename if plan.output_filename else _to_ytdlp_template(filename_template)
+        )
+        outtmpl = str(output_dir / f"{stem}.%(ext)s")
+
+        recorded_files: list[str] = []
+
+        def _progress_hook(status: dict[str, Any]) -> None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("Download cancelled.")
+            if progress_callback is not None:
+                progress_callback(status)
+            if status.get("status") == "finished":
+                filename = status.get("filename")
+                if isinstance(filename, str) and filename not in recorded_files:
+                    recorded_files.append(filename)
+
+        options: dict[str, Any] = {
+            "quiet": self.quiet,
+            "no_warnings": self.no_warnings,
+            "noplaylist": True,
+            "format": _build_format_selector(plan),
+            "outtmpl": outtmpl,
+            "writethumbnail": plan.thumbnail,
+            "writesubtitles": bool(plan.subtitle_languages),
+            "writeautomaticsub": plan.include_auto_subtitles,
+            "progress_hooks": [_progress_hook],
+        }
+        if plan.container and plan.media_type == MediaMode.VIDEO:
+            options["merge_output_format"] = plan.container
+        if plan.subtitle_languages:
+            options["subtitleslangs"] = plan.subtitle_languages
+        if plan.subtitle_format:
+            options["subtitlesformat"] = plan.subtitle_format
+
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                info = ydl.extract_info(plan.url, download=True)
+        except DownloadCancelledError:
+            return DownloadResult(
+                success=False,
+                cancelled=True,
+                output_files=recorded_files,
+                warnings=list(plan.warnings),
+                error="Download cancelled by user.",
+            )
+        except (DownloadError, ExtractorError) as exc:
+            return DownloadResult(
+                success=False,
+                output_files=recorded_files,
+                warnings=list(plan.warnings),
+                error=f"Download failed: {exc}",
+            )
+        except Exception as exc:  # pragma: no cover - defensive boundary
+            return DownloadResult(
+                success=False,
+                output_files=recorded_files,
+                warnings=list(plan.warnings),
+                error=f"Unexpected download error: {exc}",
+            )
+
+        if isinstance(info, dict):
+            for entry in info.get("requested_downloads") or []:
+                if isinstance(entry, dict):
+                    filepath = entry.get("filepath")
+                    if isinstance(filepath, str) and filepath not in recorded_files:
+                        recorded_files.append(filepath)
+
+        return DownloadResult(
+            success=True,
+            output_files=recorded_files,
+            warnings=list(plan.warnings),
+        )
