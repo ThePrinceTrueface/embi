@@ -163,3 +163,26 @@ def test_cli_setup_configures_openrouter(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert 'provider = "openrouter"' in saved
     assert 'model = "openai/gpt-4o"' in saved
     assert 'base_url = "https://openrouter.ai/api/v1"' in saved
+
+
+def test_cli_setup_switching_provider_resets_old_model_and_url(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        '[ai]\nenabled = true\nprovider = "gemini"\nmodel = "gemini-2.5-flash"\n'
+        'base_url = "https://generativelanguage.googleapis.com/v1beta/openai"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test-key")
+
+    res = runner.invoke(
+        app,
+        ["setup", "--only", "ai", "--ai-provider", "openrouter", "--non-interactive"],
+    )
+    assert res.exit_code == 0
+    saved = cfg_path.read_text(encoding="utf-8")
+    assert 'provider = "openrouter"' in saved
+    assert 'model = "openai/gpt-4o-mini"' in saved
+    assert 'base_url = "https://openrouter.ai/api/v1"' in saved

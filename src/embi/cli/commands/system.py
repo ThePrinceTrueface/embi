@@ -199,6 +199,12 @@ def _configure_ai(
                     "AI provider (gemini, openai, openrouter, ollama, custom)",
                     default=provider or "gemini",
                 )
+            provider_changed = provider.strip().lower() != config.ai.provider.strip().lower()
+            if provider_changed:
+                if ai_model is None:
+                    model = ""
+                if ai_base_url is None:
+                    base_url = ""
             default_url, default_model = get_provider_defaults(provider)
             if ai_model is None:
                 model = typer.prompt(
@@ -217,6 +223,12 @@ def _configure_ai(
 
     if enabled:
         clean_provider = provider.strip().lower() or "gemini"
+        provider_changed = clean_provider != config.ai.provider.strip().lower()
+        if provider_changed:
+            if ai_model is None and non_interactive:
+                model = ""
+            if ai_base_url is None and non_interactive:
+                base_url = ""
         default_url, default_model = get_provider_defaults(clean_provider)
         config.ai.enabled = True
         config.ai.provider = clean_provider
