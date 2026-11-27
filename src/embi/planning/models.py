@@ -63,6 +63,7 @@ class MediaRequest(BaseModel):
     resolution: str | None = None
     audio_language: str | None = None
     container: str | None = None
+    audio_format: str | None = None
     subtitles: SubtitlePreferences = Field(default_factory=SubtitlePreferences)
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
@@ -83,6 +84,7 @@ class DownloadPlan(BaseModel):
     video_format_id: str | None = None
     audio_format_id: str | None = None
     container: str | None = None
+    audio_format: str | None = None
     subtitle_languages: list[str] = Field(default_factory=list)
     subtitle_format: str | None = None
     include_auto_subtitles: bool = False

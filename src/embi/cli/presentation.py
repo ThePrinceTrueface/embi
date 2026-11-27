@@ -151,6 +151,11 @@ def render_plan(plan: DownloadPlan) -> None:
         ("Video format", plan.video_format_id or "none"),
         ("Audio format", plan.audio_format_id or "embedded/default"),
         ("Container", plan.container or "default"),
+        *(
+            [("Audio format", plan.audio_format or "m4a")]
+            if plan.media_type.value == "audio"
+            else []
+        ),
         (
             "Subtitles",
             ", ".join(plan.subtitle_languages) if plan.subtitle_languages else "no",

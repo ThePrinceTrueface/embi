@@ -10,6 +10,7 @@ from embi.planning.models import DownloadPlan, MediaMode, PlanStatus, ThumbnailM
 _ALLOWED_ACTIONS = {
     "download_video",
     "download_audio",
+    "extract_audio",
     "download_subtitles",
     "download_thumbnail",
     "embed_thumbnail",
@@ -74,18 +75,23 @@ def validate_output_filename(filename: str) -> str:
 
 
 def plan_requires_ffmpeg(plan: DownloadPlan) -> bool:
-    """Return True when the plan requires FFmpeg (stream merging or thumbnail embedding)."""
+    """Return True when the plan requires FFmpeg (merging, audio extract, or thumb embed)."""
     needs_merge = (
         plan.media_type == MediaMode.VIDEO
         and plan.video_format_id is not None
         and plan.audio_format_id is not None
         and plan.video_format_id != plan.audio_format_id
     )
+    needs_audio_extract = (
+        plan.media_type == MediaMode.AUDIO
+        and bool(plan.audio_format)
+        and plan.audio_format != "best"
+    )
     needs_thumb_embed = plan.thumbnail and plan.thumbnail_mode in {
         ThumbnailMode.EMBED,
         ThumbnailMode.BOTH,
     }
-    return needs_merge or needs_thumb_embed
+    return needs_merge or needs_audio_extract or needs_thumb_embed
 
 
 def validate_plan(

@@ -21,6 +21,7 @@ class DownloadConfig(BaseModel):
     media_type: MediaMode = MediaMode.VIDEO
     quality: str = "best-compatible"
     container: str = "mp4"
+    audio_format: str = "m4a"
     audio_language: str = "original"
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED

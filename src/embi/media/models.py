@@ -35,6 +35,7 @@ class NormalizedAudioTrack(BaseModel):
 
     language: str | None = None
     codec: str | None = None
+    is_original: bool = False
     format_ids: list[str] = Field(default_factory=list)
 
 

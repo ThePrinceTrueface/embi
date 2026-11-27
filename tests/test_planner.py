@@ -91,7 +91,8 @@ def test_build_download_plan_audio_only() -> None:
     assert plan.status == PlanStatus.READY
     assert plan.video_format_id is None
     assert plan.audio_format_id == "140"
-    assert plan.actions == ["download_audio"]
+    assert plan.audio_format == "m4a"
+    assert plan.actions == ["download_audio", "extract_audio"]
 
 
 def test_build_download_plan_infeasible_when_language_missing() -> None:

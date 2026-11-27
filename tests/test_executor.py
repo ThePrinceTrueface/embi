@@ -102,3 +102,45 @@ def test_adapter_download_thumbnail_modes(tmp_path: Path) -> None:
         opts = cls.call_args.args[0]
         assert opts["writethumbnail"] is True
         assert opts.get("postprocessors") == expected_pp
+
+
+def test_adapter_download_audio_extracts_before_embedding_thumbnail(tmp_path: Path) -> None:
+    media = NormalizedMedia(
+        id="aud1",
+        title="Song",
+        url="https://youtube.com/watch?v=aud1",
+        formats=[
+            NormalizedFormat(
+                format_id="140",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+            )
+        ],
+    )
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.AUDIO,
+        audio_format_id="140",
+        audio_format="m4a",
+        thumbnail=True,
+        thumbnail_mode=ThumbnailMode.EMBED,
+        output_dir=str(tmp_path),
+        actions=["download_audio", "extract_audio", "download_thumbnail", "embed_thumbnail"],
+    )
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+    mock_ydl.extract_info.return_value = {}
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as cls:
+        result = DownloadExecutor(adapter=YtDlpAdapter()).execute(
+            plan, media, ffmpeg_available=True
+        )
+
+    assert result.success is True
+    opts = cls.call_args.args[0]
+    assert opts["postprocessors"] == [
+        {"key": "FFmpegExtractAudio", "preferredcodec": "m4a", "preferredquality": "0"},
+        {"key": "EmbedThumbnail", "already_have_thumbnail": False},
+    ]

@@ -111,6 +111,14 @@ class YtDlpAdapter:
             options["subtitlesformat"] = plan.subtitle_format
 
         postprocessors: list[dict[str, Any]] = []
+        if plan.media_type == MediaMode.AUDIO and plan.audio_format and plan.audio_format != "best":
+            postprocessors.append(
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": plan.audio_format,
+                    "preferredquality": "0",
+                }
+            )
         if plan.thumbnail and plan.thumbnail_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}:
             postprocessors.append(
                 {
