@@ -1,0 +1,72 @@
+"""Unit tests for setup, doctor diagnostics, and FFmpeg plan validation."""
+
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from typer.testing import CliRunner
+
+from embi.cli.app import app
+from embi.diagnostics.doctor import run_diagnostics
+from embi.execution.process import BinaryValidationResult
+
+runner = CliRunner()
+
+
+def test_run_diagnostics_reports_healthy_when_config_ok(tmp_path: Path) -> None:
+    ok_ff = BinaryValidationResult(
+        name="ffmpeg", available=True, path="ffmpeg", version="ffmpeg 7.0"
+    )
+    ok_fp = BinaryValidationResult(
+        name="ffprobe", available=True, path="ffprobe", version="ffprobe 7.0"
+    )
+    with patch("embi.diagnostics.doctor.validate_binary", side_effect=[ok_ff, ok_fp]):
+        report = run_diagnostics(
+            config_path=tmp_path / "config.toml",
+            config_loaded=False,
+            config_error=None,
+            ffmpeg_path="",
+            ffprobe_path="",
+            output_directory=str(tmp_path),
+            ai_enabled=False,
+            ai_provider="",
+            ai_model="",
+        )
+    assert report.healthy is True
+    assert any(item.name == "FFmpeg" and item.status == "OK" for item in report.items)
+
+
+def test_cli_setup_persists_validated_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+
+    ff = tmp_path / "ffmpeg.exe"
+    fp = tmp_path / "ffprobe.exe"
+    ff.write_text("", encoding="utf-8")
+    fp.write_text("", encoding="utf-8")
+
+    ok_ff = BinaryValidationResult(name="ffmpeg", available=True, path=str(ff), version="7.0")
+    ok_fp = BinaryValidationResult(name="ffprobe", available=True, path=str(fp), version="7.0")
+
+    with patch("embi.cli.commands.system.validate_binary", side_effect=[ok_ff, ok_fp]):
+        res = runner.invoke(
+            app,
+            ["setup", "--ffmpeg-path", str(ff), "--ffprobe-path", str(fp), "--non-interactive"],
+        )
+
+    assert res.exit_code == 0
+    assert "Configuration saved" in res.output
+    saved_text = cfg_path.read_text(encoding="utf-8")
+    assert "ffmpeg.exe" in saved_text
+    assert "ffprobe.exe" in saved_text
+
+
+def test_cli_doctor_runs_cleanly(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(tmp_path / "missing.toml"))
+    missing = BinaryValidationResult(name="ffmpeg", available=False, error="not found")
+    with patch("embi.diagnostics.doctor.validate_binary", return_value=missing):
+        res = runner.invoke(app, ["doctor"])
+    assert res.exit_code == 0
+    assert "Diagnostics" in res.output
