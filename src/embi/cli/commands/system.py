@@ -15,7 +15,7 @@ from embi.cli.presentation import (
     render_success,
 )
 from embi.config.manager import ConfigError, ConfigManager
-from embi.config.settings import EmbiConfig
+from embi.config.settings import EmbiConfig, FilenameStyle
 from embi.diagnostics.doctor import run_diagnostics
 from embi.execution.process import resolve_binary_path, validate_binary
 from embi.planning.models import ThumbnailMode
@@ -81,6 +81,7 @@ def _configure_download(
     config: EmbiConfig,
     *,
     output_dir: str | None,
+    filename_style: FilenameStyle | None,
     quality: str | None,
     container: str | None,
     audio_format: str | None,
@@ -93,6 +94,9 @@ def _configure_download(
 ) -> None:
     """Configure default output directory, media preferences, and subtitle/thumbnail defaults."""
     resolved_output = output_dir if output_dir is not None else config.output.directory
+    resolved_filename_style = (
+        filename_style if filename_style is not None else config.output.filename_style
+    )
     resolved_quality = quality if quality is not None else config.download.quality
     resolved_container = container if container is not None else config.download.container
     resolved_audio_fmt = audio_format if audio_format is not None else config.download.audio_format
@@ -111,6 +115,19 @@ def _configure_download(
     if not non_interactive:
         if output_dir is None:
             resolved_output = typer.prompt("Default output directory", default=resolved_output)
+        if filename_style is None:
+            style_str = typer.prompt(
+                "Default filename style (title, title_brackets, title_parens)",
+                default=resolved_filename_style.value,
+            )
+            try:
+                resolved_filename_style = FilenameStyle(style_str.strip().lower())
+            except ValueError as exc:
+                render_error(
+                    "Invalid filename style.",
+                    "Expected one of: title, title_brackets, title_parens.",
+                )
+                raise typer.Exit(code=1) from exc
         if quality is None:
             resolved_quality = typer.prompt(
                 "Default video quality (e.g. best-compatible, 1080p, 720p)",
@@ -163,6 +180,7 @@ def _configure_download(
         raise typer.Exit(code=1) from exc
 
     config.output.directory = resolved_output.strip() or str(validated_dir)
+    config.output.filename_style = resolved_filename_style
     config.download.quality = resolved_quality.strip() or "best-compatible"
     config.download.container = resolved_container.strip() or "mp4"
     config.download.audio_format = resolved_audio_fmt.strip().lower() or "m4a"
@@ -269,6 +287,13 @@ def setup_command(
     output_dir: str | None = typer.Option(
         None, "--output-dir", "-p", help="Default download output directory."
     ),
+    filename_style: Annotated[
+        FilenameStyle | None,
+        typer.Option(
+            "--filename-style",
+            help="Default filename style: title, title_brackets, or title_parens.",
+        ),
+    ] = None,
     quality: str | None = typer.Option(
         None, "--quality", "-q", help="Default video resolution (e.g. best-compatible, 1080p)."
     ),
@@ -350,6 +375,7 @@ def setup_command(
         _configure_download(
             config,
             output_dir=output_dir,
+            filename_style=filename_style,
             quality=quality,
             container=container,
             audio_format=audio_format,

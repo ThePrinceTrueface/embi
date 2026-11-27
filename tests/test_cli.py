@@ -436,3 +436,27 @@ def test_cli_chat_renders_markdown_reply(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert "Hello world" in res.output
     assert "**world**" not in res.output
     assert "item 1" in res.output
+
+
+def test_cli_setup_filename_style_saves_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+
+    res = runner.invoke(
+        app,
+        [
+            "setup",
+            "--only",
+            "download",
+            "--output-dir",
+            str(tmp_path / "dl"),
+            "--filename-style",
+            "title_brackets",
+            "--non-interactive",
+        ],
+    )
+    assert res.exit_code == 0
+    saved = cfg_path.read_text(encoding="utf-8")
+    assert 'filename_style = "title_brackets"' in saved
