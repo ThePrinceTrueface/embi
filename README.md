@@ -51,6 +51,7 @@ On Windows, `embi-ai setup` automatically searches both `PATH` and common instal
 | **Download** | `-p`, `--output-dir DIR` | Default download output directory |
 | **Download** | `-q`, `--quality TEXT` | Default resolution (`best-compatible`, `1080p`, `720p`, …) |
 | **Download** | `-vf`, `--container TEXT` | Default container (`mp4`, `mkv`, `webm`) |
+| **Download** | `-af`, `--audio-format TEXT` | Default audio format (`m4a`, `mp3`, `opus`, `flac`) |
 | **Download** | `-l`, `--audio-language TEXT` | Default audio language (`original`, `fr`, `en`, …) |
 | **Download** | `-t`, `--thumbnail / --no-thumbnail` | Enable or disable thumbnails by default |
 | **Download** | `--thumbnail-mode embed\|sidecar\|both` | Embed in media (default), save next to media, or both |
@@ -96,6 +97,20 @@ Automatic mode (applies configured fallback policies without interactive prompts
 ```powershell
 uv run embi-ai download "https://youtube.com/watch?v=xxxx" -q 720p --auto
 ```
+
+### Dedicated audio acquisition (`audio`)
+
+Download audio only (music, podcasts) with the **original** audio track, **`m4a`** format, and **embedded cover thumbnail** enabled by default:
+
+```powershell
+# Original audio track + m4a + embedded thumbnail
+uv run embi-ai audio "https://youtube.com/watch?v=xxxx"
+
+# Override format or language, or disable thumbnail
+uv run embi-ai audio "https://youtube.com/watch?v=xxxx" -af mp3 -l fr --no-thumbnail
+```
+
+(`embi-ai download "<url>" -a` also defaults to `m4a` in audio-only mode while preserving your configured `audio_language` and `thumbnail` defaults.)
 
 ### AI-assisted natural-language planning (`ask`)
 

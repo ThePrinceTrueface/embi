@@ -6,7 +6,13 @@ import typer
 
 from embi import APP_NAME, __version__
 from embi.cli.commands.config import config_app
-from embi.cli.commands.media import ask_command, chat_command, download_command, inspect_command
+from embi.cli.commands.media import (
+    ask_command,
+    audio_command,
+    chat_command,
+    download_command,
+    inspect_command,
+)
 from embi.cli.commands.system import doctor_command, setup_command
 from embi.cli.presentation import console, render_header, render_status
 
@@ -19,6 +25,7 @@ app = typer.Typer(
 
 app.add_typer(config_app, name="config")
 app.command(name="download")(download_command)
+app.command(name="audio")(audio_command)
 app.command(name="inspect")(inspect_command)
 app.command(name="ask")(ask_command)
 app.command(name="chat")(chat_command)

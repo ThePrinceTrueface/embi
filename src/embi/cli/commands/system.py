@@ -83,6 +83,7 @@ def _configure_download(
     output_dir: str | None,
     quality: str | None,
     container: str | None,
+    audio_format: str | None,
     audio_language: str | None,
     thumbnail: bool | None,
     thumbnail_mode: ThumbnailMode | None,
@@ -94,6 +95,7 @@ def _configure_download(
     resolved_output = output_dir if output_dir is not None else config.output.directory
     resolved_quality = quality if quality is not None else config.download.quality
     resolved_container = container if container is not None else config.download.container
+    resolved_audio_fmt = audio_format if audio_format is not None else config.download.audio_format
     resolved_audio_lang = (
         audio_language if audio_language is not None else config.download.audio_language
     )
@@ -117,6 +119,10 @@ def _configure_download(
         if container is None:
             resolved_container = typer.prompt(
                 "Default container (mp4, mkv, webm)", default=resolved_container
+            )
+        if audio_format is None:
+            resolved_audio_fmt = typer.prompt(
+                "Default audio format (m4a, mp3, opus, flac)", default=resolved_audio_fmt
             )
         if audio_language is None:
             resolved_audio_lang = typer.prompt(
@@ -159,6 +165,7 @@ def _configure_download(
     config.output.directory = resolved_output.strip() or str(validated_dir)
     config.download.quality = resolved_quality.strip() or "best-compatible"
     config.download.container = resolved_container.strip() or "mp4"
+    config.download.audio_format = resolved_audio_fmt.strip().lower() or "m4a"
     config.download.audio_language = resolved_audio_lang.strip() or "original"
     config.download.thumbnail = resolved_thumb
     config.download.thumbnail_mode = resolved_thumb_mode
@@ -268,6 +275,9 @@ def setup_command(
     container: str | None = typer.Option(
         None, "--container", "-vf", help="Default media container format (e.g. mp4, mkv)."
     ),
+    audio_format: str | None = typer.Option(
+        None, "--audio-format", "-af", help="Default audio format (e.g. m4a, mp3, opus)."
+    ),
     audio_language: str | None = typer.Option(
         None, "--audio-language", "-l", help="Default audio language (e.g. original, fr, en)."
     ),
@@ -342,6 +352,7 @@ def setup_command(
             output_dir=output_dir,
             quality=quality,
             container=container,
+            audio_format=audio_format,
             audio_language=audio_language,
             thumbnail=thumbnail,
             thumbnail_mode=thumbnail_mode,

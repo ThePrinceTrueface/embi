@@ -57,7 +57,19 @@ def _select_audio_format(
             )
         audio_formats = matching
 
-    audio_formats.sort(key=lambda f: (not f.has_video, f.tbr_kbps or 0.0), reverse=True)
+    original_ids = {
+        fid for track in media.audio_tracks if track.is_original for fid in track.format_ids
+    }
+    audio_formats.sort(
+        key=lambda f: (
+            f.format_id in original_ids
+            if not requested_language or requested_language == "original"
+            else False,
+            not f.has_video,
+            f.tbr_kbps or 0.0,
+        ),
+        reverse=True,
+    )
     return audio_formats[0], None
 
 
@@ -75,6 +87,7 @@ def resolve_plan(
 
     video_fmt: NormalizedFormat | None = None
     audio_fmt: NormalizedFormat | None = None
+    resolved_audio_format: str | None = None
 
     if request.mode == MediaMode.VIDEO:
         video_outcome = resolve_video_with_fallback(
@@ -124,6 +137,11 @@ def resolve_plan(
                 reason=audio_err or "No audio format available.",
             )
         actions.append("download_audio")
+        resolved_audio_format = (
+            request.audio_format or cfg.download.audio_format
+        ).strip().lower() or "m4a"
+        if resolved_audio_format != "best":
+            actions.append("extract_audio")
 
     sub_outcome = resolve_subtitles_with_fallback(media, request, cfg.subtitles)
     if sub_outcome.level == ResolutionLevel.IMPOSSIBLE:
@@ -148,13 +166,17 @@ def resolve_plan(
         warnings.append("Thumbnail requested but none is available from source.")
         include_thumbnail = False
     elif include_thumbnail:
-        if (
-            resolved_thumb_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}
-            and request.container
-            and request.container.lower() == "webm"
-        ):
+        effective_container = (
+            resolved_audio_format
+            if request.mode == MediaMode.AUDIO
+            else (request.container.lower() if request.container else "")
+        )
+        if resolved_thumb_mode in {
+            ThumbnailMode.EMBED,
+            ThumbnailMode.BOTH,
+        } and effective_container in {"webm", "wav", "aac"}:
             warnings.append(
-                "Container 'webm' does not support embedded thumbnails; "
+                f"Container '{effective_container}' does not support embedded thumbnails; "
                 "saving thumbnail as sidecar file instead."
             )
             overall_level = _worst_level(overall_level, ResolutionLevel.LOW_IMPACT_ALTERNATIVE)
@@ -191,6 +213,7 @@ def resolve_plan(
         video_format_id=video_fmt.format_id if video_fmt else None,
         audio_format_id=audio_fmt.format_id if audio_fmt else None,
         container=request.container,
+        audio_format=resolved_audio_format,
         subtitle_languages=sub_outcome.languages,
         subtitle_format=request.subtitles.format if sub_outcome.languages else None,
         include_auto_subtitles=sub_outcome.include_auto,

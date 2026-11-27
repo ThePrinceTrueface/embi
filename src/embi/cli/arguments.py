@@ -22,6 +22,7 @@ def build_media_request(
     config: EmbiConfig,
     audio_language: str | None = None,
     video_format: str | None = None,
+    audio_format: str | None = None,
     thumbnail: bool | None = None,
     thumbnail_mode: ThumbnailMode | None = None,
     quality: str | None = None,
@@ -89,6 +90,7 @@ def build_media_request(
             audio_language if audio_language is not None else config.download.audio_language
         ),
         container=video_format if video_format is not None else config.download.container,
+        audio_format=audio_format if audio_format is not None else config.download.audio_format,
         subtitles=SubtitlePreferences(
             enabled=subs_enabled,
             languages=resolved_sub_langs,

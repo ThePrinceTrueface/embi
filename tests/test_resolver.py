@@ -237,3 +237,57 @@ def test_language_matching_conflates_regional_variants() -> None:
     assert plan_en.status == PlanStatus.READY
     assert plan_en.audio_format_id == "140-en"
     assert plan_en.subtitle_languages == ["fr"]
+
+
+def test_audio_mode_prefers_original_track_and_defaults_to_m4a() -> None:
+    media = NormalizedMedia(
+        id="aud1",
+        title="Music Track",
+        url="https://youtube.com/watch?v=aud1",
+        thumbnail_available=AvailabilityState.AVAILABLE,
+        formats=[
+            NormalizedFormat(
+                format_id="251-dub",
+                container="webm",
+                has_video=False,
+                has_audio=True,
+                tbr_kbps=160.0,
+            ),
+            NormalizedFormat(
+                format_id="140-orig",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+                tbr_kbps=128.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(
+                language="fr", codec="opus", is_original=False, format_ids=["251-dub"]
+            ),
+            NormalizedAudioTrack(
+                language="en", codec="mp4a", is_original=True, format_ids=["140-orig"]
+            ),
+        ],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            mode=MediaMode.AUDIO,
+            audio_language="original",
+            thumbnail=True,
+        ),
+        media,
+        EmbiConfig(),
+    )
+    assert plan.status == PlanStatus.READY
+    assert plan.audio_format_id == "140-orig"
+    assert plan.audio_format == "m4a"
+    assert plan.thumbnail_mode == ThumbnailMode.EMBED
+    assert plan.actions == [
+        "download_audio",
+        "extract_audio",
+        "download_thumbnail",
+        "embed_thumbnail",
+    ]

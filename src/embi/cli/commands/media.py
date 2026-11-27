@@ -21,11 +21,12 @@ from embi.cli.presentation import (
     render_status,
 )
 from embi.config.manager import ConfigError, ConfigManager
+from embi.config.settings import EmbiConfig
 from embi.execution.executor import DownloadExecutor
 from embi.execution.process import validate_binary
 from embi.execution.ytdlp_adapter import YtDlpError
 from embi.media.inspector import MediaInspector
-from embi.planning.models import DownloadPlan, PlanStatus, ThumbnailMode
+from embi.planning.models import DownloadPlan, MediaRequest, PlanStatus, ThumbnailMode
 from embi.planning.planner import build_download_plan
 from embi.planning.validation import ValidationErrorDetail, validate_media_url
 
@@ -37,6 +38,12 @@ def download_command(
     ),
     video_format: str | None = typer.Option(
         None, "--video-format", "-vf", help="Preferred video/container format (e.g. mp4)."
+    ),
+    audio_format: str | None = typer.Option(
+        None,
+        "--audio-format",
+        "-af",
+        help="Preferred audio format in audio-only mode (e.g. m4a, mp3, opus, flac).",
     ),
     thumbnail: bool | None = typer.Option(
         None, "--thumbnail/--no-thumbnail", "-t", help="Retrieve thumbnail image."
@@ -91,6 +98,7 @@ def download_command(
             config=config,
             audio_language=audio_language,
             video_format=video_format,
+            audio_format=audio_format,
             thumbnail=thumbnail,
             thumbnail_mode=thumbnail_mode,
             quality=quality,
@@ -111,6 +119,78 @@ def download_command(
         render_error("Invalid download request.", str(exc))
         raise typer.Exit(code=1) from exc
 
+    _execute_media_request(request, config)
+
+
+def audio_command(
+    url: str = typer.Argument(..., help="Media URL to download as audio."),
+    audio_format: str | None = typer.Option(
+        None,
+        "--audio-format",
+        "-af",
+        help="Target audio format (default: m4a, e.g. mp3, opus, flac).",
+    ),
+    audio_language: str | None = typer.Option(
+        None,
+        "--audio-language",
+        "-l",
+        help="Requested audio language code (defaults to 'original').",
+    ),
+    thumbnail: bool | None = typer.Option(
+        None,
+        "--thumbnail/--no-thumbnail",
+        "-t",
+        help="Embed thumbnail cover art (enabled by default in audio mode).",
+    ),
+    thumbnail_mode: Annotated[
+        ThumbnailMode | None,
+        typer.Option(
+            "--thumbnail-mode",
+            help="How to handle thumbnail: embed into media (default), sidecar file, or both.",
+        ),
+    ] = None,
+    output_filename: str | None = typer.Option(
+        None, "--output", "-o", help="Output filename (without path separators)."
+    ),
+    output_dir: str | None = typer.Option(None, "--path", "-p", help="Destination directory."),
+    embed_metadata: bool = typer.Option(
+        False, "--embed-metadata", "-c", help="Preserve or embed metadata where supported."
+    ),
+    non_interactive: bool = typer.Option(
+        False, "--non-interactive", "-n", help="Disable interactive prompts."
+    ),
+    auto: bool = typer.Option(
+        False, "--auto", help="Apply configured fallback policies without prompting."
+    ),
+    debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
+) -> None:
+    """Download audio only (defaults to original track, m4a format, and embedded thumbnail)."""
+    try:
+        config = ConfigManager().load()
+        request = build_media_request(
+            url=url,
+            config=config,
+            audio_language=audio_language or "original",
+            audio_format=audio_format,
+            thumbnail=True if thumbnail is None else thumbnail,
+            thumbnail_mode=thumbnail_mode,
+            audio_only=True,
+            output_filename=output_filename,
+            output_dir=output_dir,
+            embed_metadata=embed_metadata,
+            non_interactive=non_interactive,
+            auto=auto,
+            debug=debug,
+        )
+    except (ConfigError, ValidationErrorDetail) as exc:
+        render_error("Invalid audio request.", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    _execute_media_request(request, config)
+
+
+def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
+    """Inspect media, build/confirm a plan, and execute the download."""
     render_header(APP_NAME, "Media inspection & planning")
     render_status("CHECK", f"Inspecting {request.url}")
 

@@ -273,6 +273,73 @@ def test_cli_ask_executes_validated_plan(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert "Download complete" in res.output
 
 
+def test_cli_audio_command_defaults_vs_download_audio_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    cfg_path.write_text(
+        '[download]\naudio_language = "fr"\nthumbnail = false\naudio_format = "m4a"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+
+    sample_media = NormalizedMedia(
+        id="aud1",
+        title="Track",
+        url="https://youtube.com/watch?v=aud1",
+        thumbnail_available=AvailabilityState.AVAILABLE,
+        formats=[
+            NormalizedFormat(
+                format_id="140-orig",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+                tbr_kbps=128.0,
+            ),
+            NormalizedFormat(
+                format_id="140-fr",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+                tbr_kbps=128.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(
+                language="en", codec="mp4a", is_original=True, format_ids=["140-orig"]
+            ),
+            NormalizedAudioTrack(
+                language="fr", codec="mp4a", is_original=False, format_ids=["140-fr"]
+            ),
+        ],
+    )
+    sample_result = DownloadResult(success=True, output_files=[str(tmp_path / "Track.m4a")])
+
+    with (
+        patch("embi.cli.commands.media.MediaInspector.inspect", return_value=sample_media),
+        patch("embi.cli.commands.media.validate_binary") as mock_bin,
+        patch(
+            "embi.cli.commands.media.DownloadExecutor.execute", return_value=sample_result
+        ) as mock_exec,
+    ):
+        mock_bin.return_value.available = True
+        res_audio = runner.invoke(app, ["audio", sample_media.url])
+        audio_plan = mock_exec.call_args.args[0]
+
+        res_dl = runner.invoke(app, ["download", sample_media.url, "-a"])
+        dl_plan = mock_exec.call_args.args[0]
+
+    assert res_audio.exit_code == 0
+    assert audio_plan.audio_format_id == "140-orig"
+    assert audio_plan.audio_format == "m4a"
+    assert audio_plan.thumbnail is True
+
+    assert res_dl.exit_code == 0
+    assert dl_plan.audio_format_id == "140-fr"
+    assert dl_plan.audio_format == "m4a"
+    assert dl_plan.thumbnail is False
+
+
 def test_cli_chat_interactive_session_retains_context_and_exits(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

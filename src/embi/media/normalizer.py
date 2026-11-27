@@ -84,13 +84,22 @@ def _normalize_audio_tracks(
             continue
         saw_audio_stream = True
         lang = _clean_str(fmt.get("language"))
+        note = (_clean_str(fmt.get("format_note")) or "").lower()
+        lang_pref = fmt.get("language_preference")
+        is_original = (
+            "original" in note
+            or "default" in note
+            or (isinstance(lang_pref, (int, float)) and lang_pref > 0)
+        )
         key = (lang, acodec)
         if key not in tracks_by_key:
             tracks_by_key[key] = NormalizedAudioTrack(
-                language=lang, codec=acodec, format_ids=[fmt_id]
+                language=lang, codec=acodec, is_original=is_original, format_ids=[fmt_id]
             )
         else:
             tracks_by_key[key].format_ids.append(fmt_id)
+            if is_original:
+                tracks_by_key[key].is_original = True
 
     tracks = list(tracks_by_key.values())
     if not saw_audio_stream:
