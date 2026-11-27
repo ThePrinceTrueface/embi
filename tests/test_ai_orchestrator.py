@@ -183,3 +183,18 @@ def test_orchestrator_handles_malformed_response_and_timeout(tmp_path: Path) -> 
         AIOrchestrator(provider=timeout_provider, registry=registry, config=cfg).interpret_and_plan(
             "hello"
         )
+
+
+def test_create_ai_provider_supports_openrouter(monkeypatch: pytest.MonkeyPatch) -> None:
+    from embi.ai.provider import create_ai_provider
+    from embi.config.settings import AIConfig
+
+    monkeypatch.delenv("EMBI_AI_API_KEY", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test-key")
+
+    provider = create_ai_provider(
+        AIConfig(enabled=True, provider="openrouter", model="openai/gpt-4o")
+    )
+    assert provider.base_url == "https://openrouter.ai/api/v1"
+    assert provider.model == "openai/gpt-4o"
+    assert provider.api_key == "or-test-key"

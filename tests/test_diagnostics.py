@@ -137,3 +137,29 @@ def test_cli_setup_reset_and_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert res.exit_code == 0
     assert 'quality = "best-compatible"' in cfg_path.read_text(encoding="utf-8")
     assert "Diagnostics" in res.output
+
+
+def test_cli_setup_configures_openrouter(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test-key")
+
+    res = runner.invoke(
+        app,
+        [
+            "setup",
+            "--only",
+            "ai",
+            "--ai",
+            "--ai-provider",
+            "openrouter",
+            "--ai-model",
+            "openai/gpt-4o",
+            "--non-interactive",
+        ],
+    )
+    assert res.exit_code == 0
+    saved = cfg_path.read_text(encoding="utf-8")
+    assert 'provider = "openrouter"' in saved
+    assert 'model = "openai/gpt-4o"' in saved
+    assert 'base_url = "https://openrouter.ai/api/v1"' in saved

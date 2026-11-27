@@ -196,7 +196,7 @@ def _configure_ai(
         if enabled:
             if ai_provider is None:
                 provider = typer.prompt(
-                    "AI provider (gemini, openai, ollama, custom)",
+                    "AI provider (gemini, openai, openrouter, ollama, custom)",
                     default=provider or "gemini",
                 )
             default_url, default_model = get_provider_defaults(provider)
@@ -280,7 +280,7 @@ def setup_command(
         None, "--ai/--no-ai", help="Enable or disable AI planning ('embi-ai ask')."
     ),
     ai_provider: str | None = typer.Option(
-        None, "--ai-provider", help="AI provider (gemini, openai, ollama, custom)."
+        None, "--ai-provider", help="AI provider (gemini, openai, openrouter, ollama, custom)."
     ),
     ai_model: str | None = typer.Option(None, "--ai-model", help="AI model identifier."),
     ai_base_url: str | None = typer.Option(
