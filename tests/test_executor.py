@@ -1,0 +1,82 @@
+"""Unit tests for DownloadExecutor and YtDlpAdapter.download."""
+
+import threading
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from embi.execution.executor import DownloadExecutor
+from embi.execution.ytdlp_adapter import YtDlpAdapter
+from embi.media.models import NormalizedFormat, NormalizedMedia
+from embi.planning.models import DownloadPlan, MediaMode, PlanStatus
+
+
+def _sample_media_and_plan(output_dir: Path) -> tuple[NormalizedMedia, DownloadPlan]:
+    media = NormalizedMedia(
+        id="vid1",
+        title="Test",
+        url="https://youtube.com/watch?v=vid1",
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                has_video=True,
+                has_audio=True,
+            )
+        ],
+    )
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="22",
+        output_dir=str(output_dir),
+        actions=["download_video"],
+    )
+    return media, plan
+
+
+def test_executor_downloads_and_reports_files(tmp_path: Path) -> None:
+    media, plan = _sample_media_and_plan(tmp_path)
+    out_file = str(tmp_path / "Test [vid1].mp4")
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        return {"requested_downloads": [{"filepath": out_file}]}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl):
+        executor = DownloadExecutor(adapter=YtDlpAdapter())
+        result = executor.execute(plan, media)
+
+    assert result.success is True
+    assert result.cancelled is False
+    assert out_file in result.output_files
+
+
+def test_adapter_download_supports_cancellation(tmp_path: Path) -> None:
+    _, plan = _sample_media_and_plan(tmp_path)
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        # Simulate yt-dlp invoking progress_hooks
+        hooks = ydl_cls.call_args.args[0]["progress_hooks"]
+        for hook in hooks:
+            hook({"status": "downloading", "downloaded_bytes": 100})
+        return {}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        adapter = YtDlpAdapter()
+        result = adapter.download(plan, cancel_event=cancel_event)
+
+    assert result.success is False
+    assert result.cancelled is True
