@@ -69,7 +69,7 @@ class YtDlpAdapter:
         *,
         progress_callback: ProgressCallback | None = None,
         cancel_event: threading.Event | None = None,
-        filename_template: str = "{title} [{id}]",
+        filename_template: str = "{title}",
     ) -> DownloadResult:
         """Execute a validated DownloadPlan using yt-dlp's Python API."""
         output_dir = Path(plan.output_dir)

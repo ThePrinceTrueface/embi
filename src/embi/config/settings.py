@@ -56,7 +56,7 @@ class OutputConfig(BaseModel):
     """Default output directory and filename template."""
 
     directory: str = "./downloads"
-    filename_template: str = "{title} [{id}]"
+    filename_template: str = "{title}"
 
 
 class AIConfig(BaseModel):
