@@ -3,6 +3,7 @@
 from embi.config.settings import EmbiConfig
 from embi.media.models import AvailabilityState, NormalizedFormat, NormalizedMedia
 from embi.planning.fallback import resolve_subtitles_with_fallback, resolve_video_with_fallback
+from embi.planning.language import resolve_matching_languages
 from embi.planning.models import (
     DownloadPlan,
     MediaMode,
@@ -32,12 +33,19 @@ def _select_audio_format(
         return None, "No audio formats are available for this media."
 
     if requested_language and requested_language != "original":
-        matching_ids = {
-            fid
-            for track in media.audio_tracks
-            if track.language == requested_language
-            for fid in track.format_ids
-        }
+        available_langs = [t.language for t in media.audio_tracks if t.language is not None]
+        matched_langs = resolve_matching_languages(requested_language, available_langs)
+        target_lang = matched_langs[0] if matched_langs else None
+        matching_ids = (
+            {
+                fid
+                for track in media.audio_tracks
+                if track.language == target_lang
+                for fid in track.format_ids
+            }
+            if target_lang is not None
+            else set()
+        )
         matching = [fmt for fmt in audio_formats if fmt.format_id in matching_ids]
         if not matching:
             available = sorted({t.language for t in media.audio_tracks if t.language is not None})

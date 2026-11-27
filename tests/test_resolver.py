@@ -166,3 +166,74 @@ def test_thumbnail_embed_default_and_webm_fallback() -> None:
     assert webm_plan.thumbnail_mode == ThumbnailMode.SIDECAR
     assert webm_plan.resolution_level == ResolutionLevel.LOW_IMPACT_ALTERNATIVE
     assert any("webm" in w.lower() for w in webm_plan.warnings)
+
+
+def test_language_matching_conflates_regional_variants() -> None:
+    media = NormalizedMedia(
+        id="lang1",
+        title="Lang Test",
+        url="https://youtube.com/watch?v=lang1",
+        formats=[
+            NormalizedFormat(
+                format_id="136",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=False,
+            ),
+            NormalizedFormat(
+                format_id="140-fr-fr",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+                tbr_kbps=128.0,
+            ),
+            NormalizedFormat(
+                format_id="140-en",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+                tbr_kbps=128.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(language="fr-FR", codec="mp4a", format_ids=["140-fr-fr"]),
+            NormalizedAudioTrack(language="en", codec="mp4a", format_ids=["140-en"]),
+        ],
+        subtitles=NormalizedSubtitles(
+            manual={"en-US": ["vtt"], "fr": ["srt"]},
+            automatic={"es-419": ["vtt"]},
+            availability=AvailabilityState.AVAILABLE,
+        ),
+    )
+
+    # 'fr' matches 'fr-FR' audio and 'fr' subtitle
+    plan_fr = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="fr",
+            subtitles=SubtitlePreferences(enabled=True, languages=["en"]),
+        ),
+        media,
+        EmbiConfig(),
+    )
+    assert plan_fr.status == PlanStatus.READY
+    assert plan_fr.audio_format_id == "140-fr-fr"
+    assert plan_fr.subtitle_languages == ["en-US"]
+
+    # 'en-EN' matches 'en' audio and 'fr-FR' matches 'fr' subtitle
+    plan_en = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="en-EN",
+            subtitles=SubtitlePreferences(enabled=True, languages=["fr-FR"]),
+        ),
+        media,
+        EmbiConfig(),
+    )
+    assert plan_en.status == PlanStatus.READY
+    assert plan_en.audio_format_id == "140-en"
+    assert plan_en.subtitle_languages == ["fr"]

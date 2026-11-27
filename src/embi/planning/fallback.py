@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from embi.config.settings import ResolutionConfig, SubtitlesConfig
 from embi.media.models import NormalizedFormat, NormalizedMedia
+from embi.planning.language import resolve_matching_languages
 from embi.planning.models import MediaRequest, ResolutionLevel, SubtitleSourcePolicy
 
 
@@ -154,32 +155,32 @@ def resolve_subtitles_with_fallback(
     warnings: list[str] = []
 
     for lang in requested_langs:
-        if lang in media.subtitles.manual:
-            selected.append(lang)
+        manual_matches = resolve_matching_languages(lang, media.subtitles.manual.keys())
+        if manual_matches:
+            selected.append(manual_matches[0])
             continue
 
-        if (
-            lang in media.subtitles.automatic
-            and request.subtitles.source_policy != SubtitleSourcePolicy.MANUAL_ONLY
-        ):
+        auto_matches = resolve_matching_languages(lang, media.subtitles.automatic.keys())
+        if auto_matches and request.subtitles.source_policy != SubtitleSourcePolicy.MANUAL_ONLY:
+            matched_auto = auto_matches[0]
             if (
                 request.subtitles.source_policy == SubtitleSourcePolicy.AUTO_ALLOWED
                 or subtitles_config.auto_generated_allowed
             ):
-                selected.append(lang)
+                selected.append(matched_auto)
                 use_auto = True
                 if level == ResolutionLevel.EXACT_MATCH:
                     level = ResolutionLevel.LOW_IMPACT_ALTERNATIVE
-                warnings.append(f"Using automatic captions for '{lang}'.")
+                warnings.append(f"Using automatic captions for '{matched_auto}'.")
                 continue
 
             if request.interactive and not request.auto:
-                selected.append(lang)
+                selected.append(matched_auto)
                 use_auto = True
                 level = ResolutionLevel.MATERIAL_COMPROMISE
                 deviations.append(
                     f"Manual subtitles for '{lang}' are unavailable; "
-                    "automatic captions are available."
+                    f"automatic captions ({matched_auto}) are available."
                 )
                 continue
 
