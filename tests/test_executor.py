@@ -38,7 +38,7 @@ def _sample_media_and_plan(output_dir: Path) -> tuple[NormalizedMedia, DownloadP
 
 def test_executor_downloads_and_reports_files(tmp_path: Path) -> None:
     media, plan = _sample_media_and_plan(tmp_path)
-    out_file = str(tmp_path / "Test [vid1].mp4")
+    out_file = str(tmp_path / "Test.mp4")
 
     mock_ydl = MagicMock()
     mock_ydl.__enter__.return_value = mock_ydl
@@ -48,10 +48,11 @@ def test_executor_downloads_and_reports_files(tmp_path: Path) -> None:
 
     mock_ydl.extract_info.side_effect = _fake_extract
 
-    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl):
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
         executor = DownloadExecutor(adapter=YtDlpAdapter())
         result = executor.execute(plan, media)
 
+    assert ydl_cls.call_args.args[0]["outtmpl"] == str(tmp_path / "%(title)s.%(ext)s")
     assert result.success is True
     assert result.cancelled is False
     assert out_file in result.output_files

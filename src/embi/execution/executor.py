@@ -22,7 +22,7 @@ class DownloadExecutor:
         ffmpeg_available: bool = True,
         progress_callback: ProgressCallback | None = None,
         cancel_event: threading.Event | None = None,
-        filename_template: str = "{title} [{id}]",
+        filename_template: str = "{title}",
     ) -> DownloadResult:
         """Validate the plan independently and execute the download."""
         validate_plan(plan, media, ffmpeg_available=ffmpeg_available)
