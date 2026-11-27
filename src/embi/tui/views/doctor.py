@@ -5,6 +5,8 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, DataTable, Static
 
+from embi.config.manager import ConfigError, ConfigManager
+from embi.config.settings import EmbiConfig
 from embi.diagnostics.doctor import DiagnosticReport, run_diagnostics
 
 
@@ -39,6 +41,24 @@ class DoctorView(Vertical):
             self.query_one("#doc-summary", Static).update,
             "Running diagnostics...",
         )
-        cfg = self.app.embi_config  # type: ignore[attr-defined]
-        report = run_diagnostics(cfg)
+        manager = ConfigManager()
+        config_error: str | None = None
+        config_loaded = manager.exists()
+        try:
+            cfg: EmbiConfig = manager.load()
+        except ConfigError as exc:
+            config_error = str(exc)
+            cfg = EmbiConfig()
+
+        report = run_diagnostics(
+            config_path=manager.config_path,
+            config_loaded=config_loaded,
+            config_error=config_error,
+            ffmpeg_path=cfg.tools.ffmpeg_path,
+            ffprobe_path=cfg.tools.ffprobe_path,
+            output_directory=cfg.output.directory,
+            ai_enabled=cfg.ai.enabled,
+            ai_provider=cfg.ai.provider,
+            ai_model=cfg.ai.model,
+        )
         self.app.call_from_thread(self._render_report, report)
