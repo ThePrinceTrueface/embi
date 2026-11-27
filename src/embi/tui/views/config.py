@@ -1,0 +1,186 @@
+"""Configuration & Setup tab view for the Embi AI TUI."""
+
+from textual.app import ComposeResult
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.widgets import Button, Input, Label, Select, Static, Switch
+
+from embi.config.manager import ConfigError, ConfigManager
+from embi.config.settings import EmbiConfig, FilenameStyle
+from embi.planning.models import ThumbnailMode
+from embi.planning.validation import ValidationErrorDetail, validate_output_directory
+from embi.tui.modals import ConfirmResetModal
+
+
+class ConfigView(VerticalScroll):
+    """Wrapper view around EmbiConfig and ConfigManager."""
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="panel"):
+            yield Label("Output & Naming", classes="section-title")
+            with Horizontal(classes="row"):
+                with Vertical(classes="col"):
+                    yield Label("Output directory", classes="field-label")
+                    yield Input(id="cfg-output-dir")
+                with Vertical(classes="col-last"):
+                    yield Label("Filename style", classes="field-label")
+                    yield Select(
+                        [
+                            ("title (filename only)", FilenameStyle.TITLE.value),
+                            (
+                                "title_brackets (filename [channel])",
+                                FilenameStyle.TITLE_BRACKETS.value,
+                            ),
+                            ("title_parens (filename (channel))", FilenameStyle.TITLE_PARENS.value),
+                        ],
+                        value=FilenameStyle.TITLE.value,
+                        allow_blank=False,
+                        id="cfg-filename-style",
+                    )
+
+            yield Label("Download Defaults", classes="section-title")
+            with Horizontal(classes="row"):
+                with Vertical(classes="col"):
+                    yield Label("Video quality", classes="field-label")
+                    yield Input(id="cfg-quality")
+                with Vertical(classes="col"):
+                    yield Label("Video container", classes="field-label")
+                    yield Input(id="cfg-container")
+                with Vertical(classes="col"):
+                    yield Label("Audio format", classes="field-label")
+                    yield Input(id="cfg-audio-format")
+                with Vertical(classes="col-last"):
+                    yield Label("Audio language", classes="field-label")
+                    yield Input(id="cfg-audio-lang")
+
+            with Horizontal(classes="row"):
+                with Horizontal(classes="switch-row"):
+                    yield Switch(value=True, id="cfg-thumbnail")
+                    yield Label("Thumbnail", classes="switch-label")
+                with Vertical(classes="col"):
+                    yield Select(
+                        [
+                            ("embed", ThumbnailMode.EMBED.value),
+                            ("sidecar", ThumbnailMode.SIDECAR.value),
+                            ("both", ThumbnailMode.BOTH.value),
+                        ],
+                        value=ThumbnailMode.EMBED.value,
+                        allow_blank=False,
+                        id="cfg-thumb-mode",
+                    )
+                with Horizontal(classes="switch-row"):
+                    yield Switch(value=False, id="cfg-subtitles")
+                    yield Label("Subtitles", classes="switch-label")
+                with Vertical(classes="col-last"):
+                    yield Label("Subtitle languages", classes="field-label")
+                    yield Input(placeholder="fr,en", id="cfg-sub-langs")
+
+            yield Label("AI Assistant", classes="section-title")
+            with Horizontal(classes="row"):
+                with Horizontal(classes="switch-row"):
+                    yield Switch(value=False, id="cfg-ai-enabled")
+                    yield Label("AI enabled", classes="switch-label")
+                with Vertical(classes="col"):
+                    yield Label("Provider", classes="field-label")
+                    yield Input(
+                        placeholder="gemini / openai / ollama / openrouter", id="cfg-ai-provider"
+                    )
+                with Vertical(classes="col"):
+                    yield Label("Model", classes="field-label")
+                    yield Input(placeholder="gemini-2.5-flash", id="cfg-ai-model")
+                with Vertical(classes="col-last"):
+                    yield Label("Base URL (optional)", classes="field-label")
+                    yield Input(placeholder="https://...", id="cfg-ai-base-url")
+
+            with Horizontal(classes="row"):
+                yield Button("Save", variant="primary", id="cfg-save-btn")
+                yield Button("Reload", id="cfg-reload-btn")
+                yield Button("Reset Defaults", variant="error", id="cfg-reset-btn")
+
+            yield Static("", id="cfg-status", classes="status-line")
+
+    def on_mount(self) -> None:
+        self.load_from_config(self.app.embi_config)  # type: ignore[attr-defined]
+
+    def load_from_config(self, config: EmbiConfig) -> None:
+        """Populate form fields from the supplied EmbiConfig."""
+        self.query_one("#cfg-output-dir", Input).value = config.output.directory
+        self.query_one("#cfg-filename-style", Select).value = config.output.filename_style.value
+        self.query_one("#cfg-quality", Input).value = config.download.quality
+        self.query_one("#cfg-container", Input).value = config.download.container
+        self.query_one("#cfg-audio-format", Input).value = config.download.audio_format
+        self.query_one("#cfg-audio-lang", Input).value = config.download.audio_language
+        self.query_one("#cfg-thumbnail", Switch).value = config.download.thumbnail
+        self.query_one("#cfg-thumb-mode", Select).value = config.download.thumbnail_mode.value
+        self.query_one("#cfg-subtitles", Switch).value = config.subtitles.enabled
+        self.query_one("#cfg-sub-langs", Input).value = ",".join(config.subtitles.languages)
+        self.query_one("#cfg-ai-enabled", Switch).value = config.ai.enabled
+        self.query_one("#cfg-ai-provider", Input).value = config.ai.provider
+        self.query_one("#cfg-ai-model", Input).value = config.ai.model
+        self.query_one("#cfg-ai-base-url", Input).value = config.ai.base_url
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "cfg-save-btn":
+            self._save_config()
+        elif event.button.id == "cfg-reload-btn":
+            self._reload_config()
+        elif event.button.id == "cfg-reset-btn":
+            self.app.push_screen(ConfirmResetModal(), self._on_reset_confirmed)
+
+    def _save_config(self) -> None:
+        status = self.query_one("#cfg-status", Static)
+        output_dir = self.query_one("#cfg-output-dir", Input).value.strip()
+        try:
+            validate_output_directory(output_dir)
+        except ValidationErrorDetail as exc:
+            status.update(f"Invalid output directory: {exc}")
+            return
+
+        cfg = self.app.embi_config.model_copy(deep=True)  # type: ignore[attr-defined]
+        cfg.output.directory = output_dir
+        cfg.output.filename_style = FilenameStyle(
+            str(self.query_one("#cfg-filename-style", Select).value)
+        )
+        cfg.download.quality = (
+            self.query_one("#cfg-quality", Input).value.strip() or "best-compatible"
+        )
+        cfg.download.container = self.query_one("#cfg-container", Input).value.strip() or "mp4"
+        cfg.download.audio_format = (
+            self.query_one("#cfg-audio-format", Input).value.strip().lower() or "m4a"
+        )
+        cfg.download.audio_language = (
+            self.query_one("#cfg-audio-lang", Input).value.strip() or "original"
+        )
+        cfg.download.thumbnail = self.query_one("#cfg-thumbnail", Switch).value
+        cfg.download.thumbnail_mode = ThumbnailMode(
+            str(self.query_one("#cfg-thumb-mode", Select).value)
+        )
+        cfg.subtitles.enabled = self.query_one("#cfg-subtitles", Switch).value
+        sub_raw = self.query_one("#cfg-sub-langs", Input).value
+        cfg.subtitles.languages = [p.strip() for p in sub_raw.split(",") if p.strip()]
+        cfg.ai.enabled = self.query_one("#cfg-ai-enabled", Switch).value
+        cfg.ai.provider = self.query_one("#cfg-ai-provider", Input).value.strip().lower()
+        cfg.ai.model = self.query_one("#cfg-ai-model", Input).value.strip()
+        cfg.ai.base_url = self.query_one("#cfg-ai-base-url", Input).value.strip()
+
+        saved_path = ConfigManager().save(cfg)
+        self.app.refresh_config(cfg)  # type: ignore[attr-defined]
+        status.update(f"Saved configuration to {saved_path}")
+
+    def _reload_config(self) -> None:
+        status = self.query_one("#cfg-status", Static)
+        try:
+            cfg = ConfigManager().load()
+        except ConfigError as exc:
+            status.update(f"Failed to reload config: {exc}")
+            return
+        self.app.refresh_config(cfg)  # type: ignore[attr-defined]
+        self.load_from_config(cfg)
+        status.update("Reloaded configuration from disk.")
+
+    def _on_reset_confirmed(self, confirmed: bool | None) -> None:
+        if not confirmed:
+            return
+        cfg = ConfigManager().reset()
+        self.app.refresh_config(cfg)  # type: ignore[attr-defined]
+        self.load_from_config(cfg)
+        self.query_one("#cfg-status", Static).update("Configuration reset to defaults.")

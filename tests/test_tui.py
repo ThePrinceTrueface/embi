@@ -1,0 +1,184 @@
+"""Headless Textual tests for EmbiTuiApp."""
+
+import asyncio
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from textual.widgets import DataTable, Input, Select, Static, TabbedContent
+
+from embi.ai.schemas import AIResponse, ToolCall
+from embi.config.settings import EmbiConfig, FilenameStyle
+from embi.diagnostics.doctor import DiagnosticItem, DiagnosticReport
+from embi.media.models import AvailabilityState, NormalizedFormat, NormalizedMedia
+from embi.planning.models import DownloadResult
+from embi.tui.app import EmbiTuiApp
+
+
+def _sample_media() -> NormalizedMedia:
+    return NormalizedMedia(
+        id="vid1",
+        title="Sample Video",
+        channel="Arte",
+        url="https://youtube.com/watch?v=vid1",
+        source="Youtube",
+        thumbnail_available=AvailabilityState.AVAILABLE,
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                filesize_bytes=10 * 1024 * 1024,
+            )
+        ],
+    )
+
+
+def test_tui_tab_navigation_and_inspect_to_download(tmp_path: Path) -> None:
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+    media = _sample_media()
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            tabs = app.query_one("#main-tabs", TabbedContent)
+            assert tabs.active == "tab-download"
+
+            await pilot.press("2")
+            await pilot.pause(0.05)
+            assert tabs.active == "tab-inspect"
+
+            app.query_one("#insp-url", Input).value = media.url
+            with patch("embi.tui.views.inspect.MediaInspector.inspect", return_value=media):
+                await pilot.click("#insp-btn")
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+
+            table = app.query_one("#insp-table", DataTable)
+            assert table.row_count == 1
+            await pilot.click("#insp-use-btn")
+            await pilot.pause()
+            assert tabs.active == "tab-download"
+            assert app.query_one("#dl-url", Input).value == media.url
+
+    asyncio.run(_run())
+
+
+def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+    media = _sample_media()
+    result = DownloadResult(success=True, output_files=[str(tmp_path / "dl" / "Sample Video.mp4")])
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            app.query_one("#dl-url", Input).value = media.url
+            with (
+                patch("embi.tui.views.download.MediaInspector.inspect", return_value=media),
+                patch("embi.tui.views.download.validate_binary") as mock_bin,
+                patch("embi.tui.views.download.DownloadExecutor.execute", return_value=result),
+            ):
+                mock_bin.return_value.available = True
+                await pilot.click("#dl-start-btn")
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+
+            media_info = str(app.query_one("#dl-media-info", Static).render())
+            assert "Sample Video" in media_info
+            assert "Arte" in media_info
+            assert "10.0 MB" in media_info
+            status = str(app.query_one("#dl-status", Static).render())
+            assert "Complete:" in status
+
+    asyncio.run(_run())
+
+
+def test_tui_chat_markdown_and_confirmation_modal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+    cfg.ai.enabled = True
+    cfg.ai.provider = "gemini"
+    cfg.ai.model = "gemini-2.5-flash"
+
+    media = _sample_media()
+    result = DownloadResult(success=True, output_files=[str(tmp_path / "dl" / "Sample Video.mp4")])
+    responses = [
+        AIResponse(
+            tool_calls=[
+                ToolCall(
+                    id="tc1",
+                    name="execute_download",
+                    arguments={"url": media.url, "resolution": "720p"},
+                )
+            ]
+        ),
+        AIResponse(content="Done! Downloaded **Sample Video**."),
+    ]
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.press("3")
+            await pilot.pause(0.05)
+
+            with (
+                patch("embi.ai.provider.OpenAICompatibleProvider.chat", side_effect=responses),
+                patch("embi.tui.views.chat.MediaInspector.inspect", return_value=media),
+                patch("embi.tui.views.chat.DownloadExecutor.execute", return_value=result),
+            ):
+                app.query_one("#chat-input", Input).value = f"Download {media.url}"
+                await pilot.click("#chat-send-btn")
+                for _ in range(20):
+                    await pilot.pause(0.05)
+                    if app.screen.id != "_default":
+                        break
+                # Confirm the download in ConfirmDownloadModal
+                await pilot.click("#modal-confirm")
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+
+            chat_log = app.query_one("#chat-log")
+            assert len(chat_log.children) >= 4
+
+    asyncio.run(_run())
+
+
+def test_tui_config_save_and_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+
+    report = DiagnosticReport(
+        items=[DiagnosticItem(name="FFmpeg", status="OK", detail="ffmpeg found")]
+    )
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.press("4")
+            await pilot.pause(0.05)
+            app.query_one("#cfg-filename-style", Select).value = FilenameStyle.TITLE_PARENS.value
+            await pilot.click("#cfg-save-btn")
+            await pilot.pause()
+            assert 'filename_style = "title_parens"' in cfg_path.read_text(encoding="utf-8")
+
+            await pilot.press("5")
+            await pilot.pause()
+            with patch("embi.tui.views.doctor.run_diagnostics", return_value=report):
+                await pilot.click("#doc-run-btn")
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+
+            table = app.query_one("#doc-table", DataTable)
+            assert table.row_count == 1
+
+    asyncio.run(_run())

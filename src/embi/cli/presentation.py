@@ -89,17 +89,80 @@ def _format_duration(seconds: int | None) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
+def format_size_bytes(num_bytes: int | float | None) -> str:
+    """Format a byte count into a human-readable string."""
+    if num_bytes is None or num_bytes < 0:
+        return "Unknown"
+    value = float(num_bytes)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024.0 or unit == "GB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024.0
+    return f"{value:.1f} GB"
+
+
+def estimate_plan_size_bytes(media: NormalizedMedia, plan: DownloadPlan) -> int | None:
+    """Estimate total size in bytes from the selected format IDs in NormalizedMedia."""
+    selected_ids = {
+        fmt_id for fmt_id in (plan.video_format_id, plan.audio_format_id) if fmt_id is not None
+    }
+    if not selected_ids:
+        return None
+    sizes = [
+        fmt.filesize_bytes
+        for fmt in media.formats
+        if fmt.format_id in selected_ids and fmt.filesize_bytes is not None
+    ]
+    return sum(sizes) if sizes else None
+
+
+def format_download_media_summary(
+    media: NormalizedMedia,
+    plan: DownloadPlan,
+    *,
+    downloaded_bytes: int | float | None = None,
+    total_bytes: int | float | None = None,
+) -> str:
+    """Build a compact single-line summary of the media being downloaded."""
+    parts = [media.title or "Unknown"]
+    if media.channel:
+        parts.append(media.channel)
+    effective_total = (
+        total_bytes if total_bytes is not None else estimate_plan_size_bytes(media, plan)
+    )
+    if downloaded_bytes is not None and effective_total is not None:
+        parts.append(
+            f"{format_size_bytes(downloaded_bytes)} / {format_size_bytes(effective_total)}"
+        )
+    elif effective_total is not None:
+        parts.append(format_size_bytes(effective_total))
+    return "  |  ".join(parts)
+
+
+def render_download_media_info(media: NormalizedMedia, plan: DownloadPlan) -> None:
+    """Render basic media details (title, optional channel, estimated size) before download."""
+    rows: list[tuple[str, str]] = [("Title", media.title or "Unknown")]
+    if media.channel:
+        rows.append(("Channel", media.channel))
+    size_bytes = estimate_plan_size_bytes(media, plan)
+    if size_bytes is not None:
+        rows.append(("Estimated size", format_size_bytes(size_bytes)))
+    render_key_value_table("Media", rows)
+
+
 def render_metadata(media: NormalizedMedia) -> None:
     """Render normalized media metadata, audio tracks, and subtitles."""
-    render_key_value_table(
-        "Summary",
+    rows: list[tuple[str, str]] = [("Title", media.title or "Unknown")]
+    if media.channel:
+        rows.append(("Channel", media.channel))
+    rows.extend(
         [
-            ("Title", media.title or "Unknown"),
             ("Duration", _format_duration(media.duration_seconds)),
             ("Source", media.source or "Unknown"),
             ("Thumbnail", media.thumbnail_available.value),
-        ],
+        ]
     )
+    render_key_value_table("Summary", rows)
 
     render_section("Audio")
     if not media.audio_tracks:

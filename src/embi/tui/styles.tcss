@@ -1,0 +1,286 @@
+/* Sober, minimalist opencode-inspired theme for Embi AI TUI */
+
+Screen {
+    background: #0c0e12;
+    color: #e6edf3;
+    layout: vertical;
+}
+
+#top-bar {
+    height: 3;
+    background: #12151b;
+    border-bottom: solid #252b36;
+    padding: 1 2;
+    layout: horizontal;
+}
+
+#top-title {
+    width: 1fr;
+    color: #e6edf3;
+    text-style: bold;
+}
+
+#top-ai-badge {
+    width: auto;
+    color: #7d8590;
+}
+
+TabbedContent {
+    height: 1fr;
+    background: #0c0e12;
+}
+
+ContentSwitcher {
+    height: 1fr;
+    padding: 1 2;
+}
+
+Tabs {
+    background: #12151b;
+    border-bottom: solid #252b36;
+}
+
+Tab {
+    color: #7d8590;
+    background: transparent;
+    padding: 0 2;
+}
+
+Tab:hover {
+    color: #e6edf3;
+}
+
+Tab.-active {
+    color: #e6edf3;
+    text-style: bold;
+    border-bottom: heavy #8b5cf6;
+}
+
+TabPane {
+    padding: 0;
+    height: 1fr;
+}
+
+Footer {
+    background: #12151b;
+    color: #7d8590;
+    border-top: solid #252b36;
+}
+
+.section-title {
+    color: #7d8590;
+    text-style: bold;
+    margin-top: 1;
+    margin-bottom: 0;
+}
+
+.panel {
+    height: auto;
+    background: #12151b;
+    border: solid #252b36;
+    padding: 1 2;
+    margin-bottom: 1;
+}
+
+.row {
+    height: auto;
+    layout: horizontal;
+    margin-bottom: 1;
+}
+
+.col {
+    width: 1fr;
+    height: auto;
+    margin-right: 1;
+}
+
+.col-last {
+    width: 1fr;
+    height: auto;
+}
+
+.field-label {
+    color: #7d8590;
+    margin-bottom: 0;
+}
+
+.switch-row {
+    height: 3;
+    layout: horizontal;
+    align: left middle;
+    margin-right: 2;
+}
+
+.switch-label {
+    color: #e6edf3;
+    padding: 0 1;
+}
+
+Input {
+    background: #0c0e12;
+    color: #e6edf3;
+    border: solid #252b36;
+    padding: 0 1;
+}
+
+Input:focus {
+    border: solid #8b5cf6;
+}
+
+Select > SelectCurrent {
+    background: #0c0e12;
+    color: #e6edf3;
+    border: solid #252b36;
+}
+
+Select:focus > SelectCurrent {
+    border: solid #8b5cf6;
+}
+
+Button {
+    background: #181c24;
+    color: #e6edf3;
+    border: solid #2f3642;
+    margin-right: 1;
+    min-width: 12;
+}
+
+Button:hover {
+    background: #222733;
+    border: solid #444c56;
+}
+
+Button.-primary {
+    background: #1e1830;
+    color: #d2bfff;
+    border: solid #8b5cf6;
+}
+
+Button.-primary:hover {
+    background: #2a2144;
+}
+
+Button.-error {
+    background: #261417;
+    color: #ffa198;
+    border: solid #f85149;
+}
+
+DataTable {
+    background: #12151b;
+    color: #e6edf3;
+    border: solid #252b36;
+    height: 1fr;
+}
+
+DataTable > .datatable--header {
+    background: #181c24;
+    color: #7d8590;
+    text-style: bold;
+}
+
+DataTable > .datatable--cursor {
+    background: #1e1830;
+    color: #e6edf3;
+}
+
+ProgressBar {
+    margin: 1 0;
+}
+
+ProgressBar > .bar--bar {
+    color: #8b5cf6;
+    background: #252b36;
+}
+
+ProgressBar > .bar--complete {
+    color: #2ea043;
+}
+
+.status-line {
+    color: #7d8590;
+    margin-top: 1;
+}
+
+/* Chat View */
+#chat-log {
+    height: 1fr;
+    background: #0c0e12;
+    border: solid #252b36;
+    padding: 1 2;
+    margin-bottom: 1;
+}
+
+.chat-msg {
+    padding: 0 1;
+    margin-bottom: 1;
+    height: auto;
+}
+
+.chat-user {
+    border-left: thick #3b4252;
+    background: #12151b;
+}
+
+.chat-assistant {
+    border-left: thick #8b5cf6;
+    background: #12151b;
+}
+
+.chat-system {
+    border-left: thick #58a6ff;
+    background: #12151b;
+}
+
+.chat-error {
+    border-left: thick #f85149;
+    background: #1c1215;
+}
+
+.chat-role {
+    color: #7d8590;
+    text-style: bold;
+    margin-bottom: 0;
+}
+
+#chat-input-row {
+    height: auto;
+    layout: horizontal;
+}
+
+#chat-input {
+    width: 1fr;
+    margin-right: 1;
+}
+
+/* Modals */
+ConfirmDownloadModal, ConfirmResetModal {
+    align: center middle;
+    background: rgba(12, 14, 18, 0.8);
+}
+
+#modal-box {
+    width: 72;
+    max-width: 90%;
+    height: auto;
+    background: #12151b;
+    border: solid #2f3642;
+    padding: 1 2;
+}
+
+#modal-title {
+    color: #e6edf3;
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#modal-body {
+    color: #c9d1d9;
+    margin-bottom: 1;
+}
+
+#modal-actions {
+    height: auto;
+    layout: horizontal;
+    align: right middle;
+}

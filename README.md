@@ -148,6 +148,16 @@ Supported providers out of the box:
 - `ollama` (local `http://localhost:11434/v1`, no API key required)
 - Any OpenAI-compatible endpoint via `[ai] base_url`
 
+### Interactive TUI (`tui`)
+
+Launch the full-screen terminal interface (wrapper around Embi AI's download, inspect, AI chat, config, and diagnostics workflows):
+
+```powershell
+uv run embi-ai tui
+```
+
+Keyboard shortcuts: `1`–`5` switch tabs (`Download`, `Inspect`, `Chat`, `Config`, `Doctor`), `q` quits.
+
 ### Configuration management
 
 ```powershell

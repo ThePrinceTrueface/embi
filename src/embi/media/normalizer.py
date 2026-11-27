@@ -164,6 +164,7 @@ def normalize_extractor_info(raw: dict[str, Any], *, url: str) -> NormalizedMedi
     return NormalizedMedia(
         id=_clean_str(raw.get("id")),
         title=_clean_str(raw.get("title")),
+        channel=_clean_str(raw.get("channel")) or _clean_str(raw.get("uploader")),
         url=_clean_str(raw.get("webpage_url")) or url,
         source=_clean_str(raw.get("extractor_key")) or _clean_str(raw.get("extractor")),
         duration_seconds=duration_seconds,

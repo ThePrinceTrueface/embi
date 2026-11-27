@@ -52,6 +52,7 @@ class NormalizedMedia(BaseModel):
 
     id: str | None = None
     title: str | None = None
+    channel: str | None = None
     url: str
     source: str | None = None
     duration_seconds: int | None = None

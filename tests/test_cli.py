@@ -460,3 +460,42 @@ def test_cli_setup_filename_style_saves_config(
     assert res.exit_code == 0
     saved = cfg_path.read_text(encoding="utf-8")
     assert 'filename_style = "title_brackets"' in saved
+
+
+def test_cli_tui_help() -> None:
+    res = runner.invoke(app, ["tui", "--help"])
+    assert res.exit_code == 0
+    assert "Launch the interactive Embi AI terminal user interface." in res.output
+
+
+def test_cli_download_renders_media_info(tmp_path: Path) -> None:
+    sample_media = NormalizedMedia(
+        id="vid1",
+        title="My Clip",
+        channel="Arte",
+        url="https://youtube.com/watch?v=vid1",
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                filesize_bytes=5 * 1024 * 1024,
+            )
+        ],
+    )
+    sample_result = DownloadResult(success=True, output_files=[str(tmp_path / "My Clip.mp4")])
+    with (
+        patch("embi.cli.commands.media.MediaInspector.inspect", return_value=sample_media),
+        patch("embi.cli.commands.media.DownloadExecutor.execute", return_value=sample_result),
+    ):
+        res = runner.invoke(
+            app,
+            ["download", sample_media.url, "-o", "My Clip", "--auto"],
+        )
+    assert res.exit_code == 0
+    assert "My Clip" in res.output
+    assert "Arte" in res.output
+    assert "5.0 MB" in res.output

@@ -14,6 +14,7 @@ from embi.cli.commands.media import (
     inspect_command,
 )
 from embi.cli.commands.system import doctor_command, setup_command
+from embi.cli.commands.tui import tui_command
 from embi.cli.presentation import console, render_header, render_status
 
 app = typer.Typer(
@@ -31,6 +32,7 @@ app.command(name="ask")(ask_command)
 app.command(name="chat")(chat_command)
 app.command(name="setup")(setup_command)
 app.command(name="doctor")(doctor_command)
+app.command(name="tui")(tui_command)
 
 
 def _version_callback(value: bool) -> None:

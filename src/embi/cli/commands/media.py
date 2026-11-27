@@ -13,6 +13,7 @@ from embi.cli.arguments import build_media_request
 from embi.cli.presentation import (
     console,
     render_chat_reply,
+    render_download_media_info,
     render_download_result,
     render_error,
     render_format_table,
@@ -217,6 +218,7 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
             raise typer.Exit(code=0)
         plan.status = PlanStatus.READY
 
+    render_download_media_info(media, plan)
     executor = DownloadExecutor()
     with Progress(
         TextColumn("[bold primary]{task.description}"),
@@ -349,6 +351,7 @@ def ask_command(
         render_status("CANCELLED", "Download cancelled by user.")
         raise typer.Exit(code=0)
 
+    render_download_media_info(outcome.media, plan)
     executor = DownloadExecutor()
     try:
         ffmpeg_ok = validate_binary("ffmpeg", config.tools.ffmpeg_path).available
