@@ -25,3 +25,7 @@ htmlcov/
 
 # Downloaded media
 downloads/
+
+# Preferences
+*.local.*
+./scripts/local/bin
