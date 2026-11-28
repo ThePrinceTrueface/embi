@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from embi.config.manager import ConfigError, ConfigManager, get_default_config_path
 from embi.config.settings import EmbiConfig
@@ -26,6 +27,7 @@ def test_config_manager_save_and_load_roundtrip(tmp_path: Path) -> None:
     cfg.download.media_type = MediaMode.AUDIO
     cfg.download.quality = "720p"
     cfg.download.cookies = "cookies.txt"
+    cfg.download.max_parallel = 4
     cfg.subtitles.enabled = True
     cfg.subtitles.languages = ["fr", "en"]
     cfg.ai.timeout_seconds = 30
@@ -38,9 +40,18 @@ def test_config_manager_save_and_load_roundtrip(tmp_path: Path) -> None:
     assert reloaded.download.media_type == MediaMode.AUDIO
     assert reloaded.download.quality == "720p"
     assert reloaded.download.cookies == "cookies.txt"
+    assert reloaded.download.max_parallel == 4
     assert reloaded.subtitles.enabled is True
     assert reloaded.subtitles.languages == ["fr", "en"]
     assert reloaded.ai.timeout_seconds == 30
+
+
+def test_download_config_max_parallel_bounds() -> None:
+    assert EmbiConfig().download.max_parallel == 3
+    with pytest.raises(ValidationError):
+        EmbiConfig(download={"max_parallel": 0})
+    with pytest.raises(ValidationError):
+        EmbiConfig(download={"max_parallel": 6})
 
 
 def test_config_manager_rejects_invalid_toml(tmp_path: Path) -> None:

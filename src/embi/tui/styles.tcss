@@ -253,10 +253,121 @@ ProgressBar > .bar--complete {
     margin-right: 1;
 }
 
+/* Download queue cards */
+#dl-queue-panel {
+    height: auto;
+    min-height: 12;
+}
+
+.queue-header {
+    height: auto;
+    layout: horizontal;
+    align: left middle;
+    margin-bottom: 1;
+}
+
+.queue-header .section-title {
+    width: 1fr;
+    margin-top: 0;
+}
+
+#dl-queue-list {
+    height: auto;
+    layout: vertical;
+}
+
+.queue-card {
+    height: auto;
+    background: #0c0e12;
+    border: solid #252b36;
+    padding: 1 1;
+    margin-bottom: 1;
+}
+
+.queue-card.status-running {
+    border: solid #8b5cf6;
+}
+
+.queue-card.status-paused {
+    border: solid #d29922;
+}
+
+.queue-card.status-completed {
+    border: solid #2ea043;
+}
+
+.queue-card.status-failed {
+    border: solid #f85149;
+}
+
+.queue-card-header {
+    height: auto;
+    layout: horizontal;
+    align: left middle;
+}
+
+.queue-card-title {
+    width: 1fr;
+    color: #e6edf3;
+    text-style: bold;
+}
+
+.queue-status-badge {
+    width: auto;
+    color: #7d8590;
+    text-style: bold;
+}
+
+.queue-card.status-running .queue-status-badge {
+    color: #d2bfff;
+}
+
+.queue-card.status-paused .queue-status-badge {
+    color: #e3b341;
+}
+
+.queue-card.status-completed .queue-status-badge {
+    color: #3fb950;
+}
+
+.queue-card.status-failed .queue-status-badge {
+    color: #ffa198;
+}
+
+.queue-card-prefs {
+    color: #7d8590;
+    margin-top: 0;
+}
+
+.queue-card-progress {
+    margin: 1 0;
+}
+
+.queue-card-actions {
+    height: auto;
+    layout: horizontal;
+}
+
+.queue-card-error {
+    color: #ffa198;
+    margin-top: 1;
+}
+
 /* Modals */
-ConfirmDownloadModal, ConfirmResetModal {
+ConfirmDownloadModal, ConfirmResetModal, ItemSettingsModal {
     align: center middle;
     background: rgba(12, 14, 18, 0.8);
+}
+
+.item-settings-modal {
+    width: 90;
+    max-width: 95%;
+}
+
+#modal-settings-body {
+    height: auto;
+    max-height: 24;
+    margin-bottom: 1;
 }
 
 #modal-box {

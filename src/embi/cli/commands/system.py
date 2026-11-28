@@ -91,6 +91,7 @@ def _configure_download(
     subtitles: bool | None,
     subtitle_languages: list[str] | None,
     cookies: str | None,
+    max_parallel: int | None,
     non_interactive: bool,
 ) -> None:
     """Configure default output directory, media preferences, and subtitle/thumbnail defaults."""
@@ -113,6 +114,9 @@ def _configure_download(
         subtitle_languages if subtitle_languages is not None else list(config.subtitles.languages)
     )
     resolved_cookies = cookies if cookies is not None else config.download.cookies
+    resolved_max_parallel = (
+        max_parallel if max_parallel is not None else config.download.max_parallel
+    )
 
     if not non_interactive:
         if output_dir is None:
@@ -180,6 +184,16 @@ def _configure_download(
                 default=resolved_cookies,
                 show_default=bool(resolved_cookies),
             )
+        if max_parallel is None:
+            resolved_max_parallel = typer.prompt(
+                "Max parallel TUI downloads (1-5)",
+                default=resolved_max_parallel,
+                type=int,
+            )
+
+    if not 1 <= int(resolved_max_parallel) <= 5:
+        render_error("Invalid max parallel value.", "Expected an integer between 1 and 5.")
+        raise typer.Exit(code=1)
 
     try:
         validated_dir = validate_output_directory(resolved_output)
@@ -198,11 +212,13 @@ def _configure_download(
     config.subtitles.enabled = resolved_subs
     config.subtitles.languages = resolved_sub_langs
     config.download.cookies = resolved_cookies.strip()
+    config.download.max_parallel = int(resolved_max_parallel)
 
     render_status(
         "SUCCESS",
         f"Download defaults: dir={config.output.directory}, quality={config.download.quality}, "
-        f"container={config.download.container}, audio={config.download.audio_language}",
+        f"container={config.download.container}, audio={config.download.audio_language}, "
+        f"max_parallel={config.download.max_parallel}",
     )
 
 
@@ -337,6 +353,16 @@ def setup_command(
         "--cookies",
         help="Optional yt-dlp cookies (path to cookies.txt or raw Cookie header string).",
     ),
+    max_parallel: Annotated[
+        int | None,
+        typer.Option(
+            "--max-parallel",
+            "-j",
+            help="Max parallel TUI downloads (1-5, default 3).",
+            min=1,
+            max=5,
+        ),
+    ] = None,
     ai: bool | None = typer.Option(
         None, "--ai/--no-ai", help="Enable or disable AI planning ('embi ask')."
     ),
@@ -399,6 +425,7 @@ def setup_command(
             subtitles=subtitles,
             subtitle_languages=subtitle_languages,
             cookies=cookies,
+            max_parallel=max_parallel,
             non_interactive=non_interactive,
         )
 

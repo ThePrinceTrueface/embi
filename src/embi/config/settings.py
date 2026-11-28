@@ -35,6 +35,7 @@ class DownloadConfig(BaseModel):
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
     cookies: str = ""
+    max_parallel: int = Field(default=3, ge=1, le=5)
 
 
 class ResolutionConfig(BaseModel):

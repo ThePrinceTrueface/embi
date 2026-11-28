@@ -1,11 +1,11 @@
 """Modal confirmation screens for the Embi AI TUI."""
 
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Label, Static
+from textual.widgets import Button, Input, Label, Select, Static, Switch
 
-from embi.planning.models import DownloadPlan
+from embi.planning.models import DownloadPlan, MediaMode, MediaRequest, ThumbnailMode
 
 
 def format_plan_summary(plan: DownloadPlan) -> str:
@@ -82,3 +82,104 @@ class ConfirmResetModal(ModalScreen[bool]):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id == "modal-confirm")
+
+
+class ItemSettingsModal(ModalScreen[MediaRequest | None]):
+    """Edit per-item download preferences for a PENDING queue entry."""
+
+    BINDINGS = [("escape", "cancel", "Cancel")]
+
+    def __init__(self, request: MediaRequest) -> None:
+        super().__init__()
+        self._request = request.model_copy(deep=True)
+
+    def compose(self) -> ComposeResult:
+        req = self._request
+        with Vertical(id="modal-box", classes="item-settings-modal"):
+            yield Label("Item download settings", id="modal-title")
+            with VerticalScroll(id="modal-settings-body"):
+                yield Label(req.url, classes="field-label")
+                with Horizontal(classes="row"):
+                    with Vertical(classes="col"):
+                        yield Label("Mode", classes="field-label")
+                        yield Select(
+                            [
+                                ("Video", MediaMode.VIDEO.value),
+                                ("Audio only", MediaMode.AUDIO.value),
+                            ],
+                            value=req.mode.value,
+                            allow_blank=False,
+                            id="item-mode",
+                        )
+                    with Vertical(classes="col"):
+                        yield Label("Quality", classes="field-label")
+                        yield Input(value=req.resolution or "", id="item-quality")
+                    with Vertical(classes="col-last"):
+                        yield Label("Container / Audio format", classes="field-label")
+                        fmt = req.audio_format if req.mode == MediaMode.AUDIO else req.container
+                        yield Input(value=fmt or "", id="item-format")
+                with Horizontal(classes="row"):
+                    with Vertical(classes="col"):
+                        yield Label("Audio language", classes="field-label")
+                        yield Input(value=req.audio_language or "", id="item-lang")
+                    with Vertical(classes="col"):
+                        yield Label("Subtitle languages", classes="field-label")
+                        yield Input(
+                            value=",".join(req.subtitles.languages),
+                            id="item-sub-langs",
+                        )
+                    with Vertical(classes="col-last"):
+                        yield Label("Output filename", classes="field-label")
+                        yield Input(value=req.output_filename or "", id="item-output-name")
+                with Horizontal(classes="row"):
+                    with Horizontal(classes="switch-row"):
+                        yield Switch(value=req.thumbnail, id="item-thumbnail")
+                        yield Label("Thumbnail", classes="switch-label")
+                    with Vertical(classes="col"):
+                        yield Select(
+                            [
+                                ("embed", ThumbnailMode.EMBED.value),
+                                ("sidecar", ThumbnailMode.SIDECAR.value),
+                                ("both", ThumbnailMode.BOTH.value),
+                            ],
+                            value=req.thumbnail_mode.value,
+                            allow_blank=False,
+                            id="item-thumb-mode",
+                        )
+                    with Horizontal(classes="switch-row"):
+                        yield Switch(value=req.subtitles.enabled, id="item-subtitles")
+                        yield Label("Subtitles", classes="switch-label")
+                    with Horizontal(classes="switch-row"):
+                        yield Switch(value=req.auto, id="item-auto")
+                        yield Label("Auto", classes="switch-label")
+            with Horizontal(id="modal-actions"):
+                yield Button("Cancel", id="modal-cancel")
+                yield Button("Apply", variant="primary", id="modal-confirm")
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id != "modal-confirm":
+            self.dismiss(None)
+            return
+        mode_val = str(self.query_one("#item-mode", Select).value)
+        audio_only = mode_val == MediaMode.AUDIO.value
+        fmt = self.query_one("#item-format", Input).value.strip() or None
+        sub_raw = self.query_one("#item-sub-langs", Input).value.strip()
+        sub_langs = [part.strip() for part in sub_raw.split(",") if part.strip()]
+        updated = self._request.model_copy(deep=True)
+        updated.mode = MediaMode.AUDIO if audio_only else MediaMode.VIDEO
+        updated.resolution = self.query_one("#item-quality", Input).value.strip() or None
+        updated.container = None if audio_only else fmt
+        updated.audio_format = fmt if audio_only else None
+        updated.audio_language = self.query_one("#item-lang", Input).value.strip() or None
+        updated.output_filename = self.query_one("#item-output-name", Input).value.strip() or None
+        updated.thumbnail = self.query_one("#item-thumbnail", Switch).value
+        updated.thumbnail_mode = ThumbnailMode(
+            str(self.query_one("#item-thumb-mode", Select).value)
+        )
+        updated.subtitles.enabled = self.query_one("#item-subtitles", Switch).value
+        updated.subtitles.languages = sub_langs
+        updated.auto = self.query_one("#item-auto", Switch).value
+        self.dismiss(updated)

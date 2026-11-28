@@ -58,6 +58,7 @@ On Windows, `embi setup` automatically searches both `PATH` and common installat
 | **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |
 | **Download** | `-sl`, `--subtitle-language TEXT` | Default subtitle language(s) (repeatable) |
 | **Download** | `--cookies TEXT` | Optional `yt-dlp` cookies (`cookies.txt` path or `Cookie` header) |
+| **Download** | `-j`, `--max-parallel INT` | Max parallel TUI downloads (`1`–`5`, default `3`) |
 | **AI** | `--ai / --no-ai` | Enable or disable `embi ask` |
 | **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `openrouter`, `ollama`, `custom`) |
 | **AI** | `--ai-model TEXT` | Model identifier (auto-suggested per provider) |
