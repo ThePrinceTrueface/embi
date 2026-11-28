@@ -73,6 +73,7 @@ class MediaRequest(BaseModel):
     auto: bool = False
     interactive: bool = True
     debug: bool = False
+    ignore_cookies: bool = False
 
 
 class DownloadPlan(BaseModel):

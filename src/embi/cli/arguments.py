@@ -38,6 +38,7 @@ def build_media_request(
     non_interactive: bool = False,
     auto: bool = False,
     debug: bool = False,
+    ignore_cookies: bool = False,
 ) -> MediaRequest:
     """Merge CLI flags with configuration defaults and validate inputs."""
     if audio_only and video_only:
@@ -107,4 +108,5 @@ def build_media_request(
         auto=auto,
         interactive=interactive,
         debug=debug,
+        ignore_cookies=ignore_cookies,
     )

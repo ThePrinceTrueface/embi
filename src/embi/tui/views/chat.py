@@ -99,10 +99,10 @@ class ChatView(Vertical):
             cfg = self.app.embi_config  # type: ignore[attr-defined]
             provider = create_ai_provider(cfg.ai)
             registry = ToolRegistry(
-                inspector=MediaInspector(),
+                inspector=MediaInspector(cookies=cfg.download.cookies),
                 config=cfg,
                 allow_execution=True,
-                executor=DownloadExecutor(),
+                executor=DownloadExecutor(cookies=cfg.download.cookies),
                 interactive=True,
                 auto=auto,
                 config_path=ConfigManager().config_path,

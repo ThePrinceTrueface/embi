@@ -90,6 +90,9 @@ def download_command(
     auto: bool = typer.Option(
         False, "--auto", help="Apply configured fallback policies without prompting."
     ),
+    ignore_cookies: bool = typer.Option(
+        False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
+    ),
     debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
 ) -> None:
     """Download media from a supported URL."""
@@ -116,6 +119,7 @@ def download_command(
             non_interactive=non_interactive,
             auto=auto,
             debug=debug,
+            ignore_cookies=ignore_cookies,
         )
     except (ConfigError, ValidationErrorDetail) as exc:
         render_error("Invalid download request.", str(exc))
@@ -164,6 +168,9 @@ def audio_command(
     auto: bool = typer.Option(
         False, "--auto", help="Apply configured fallback policies without prompting."
     ),
+    ignore_cookies: bool = typer.Option(
+        False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
+    ),
     debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
 ) -> None:
     """Download audio only (defaults to original track, m4a format, and embedded thumbnail)."""
@@ -183,6 +190,7 @@ def audio_command(
             non_interactive=non_interactive,
             auto=auto,
             debug=debug,
+            ignore_cookies=ignore_cookies,
         )
     except (ConfigError, ValidationErrorDetail) as exc:
         render_error("Invalid audio request.", str(exc))
@@ -196,7 +204,8 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
     render_header(APP_NAME, "Media inspection & planning")
     render_status("CHECK", f"Inspecting {request.url}")
 
-    inspector = MediaInspector()
+    active_cookies = None if request.ignore_cookies else config.download.cookies
+    inspector = MediaInspector(cookies=active_cookies)
     try:
         media = inspector.inspect(request.url)
     except YtDlpError as exc:
@@ -219,7 +228,7 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
         plan.status = PlanStatus.READY
 
     render_download_media_info(media, plan)
-    executor = DownloadExecutor()
+    executor = DownloadExecutor(cookies=active_cookies)
     with Progress(
         TextColumn("[bold primary]{task.description}"),
         BarColumn(),
@@ -261,19 +270,24 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
 
 def inspect_command(
     url: str = typer.Argument(..., help="Media URL to inspect."),
+    ignore_cookies: bool = typer.Option(
+        False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
+    ),
     debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
 ) -> None:
     """Inspect available formats, audio tracks, and subtitles for a URL."""
     try:
+        config = ConfigManager().load()
         validated_url = validate_media_url(url)
-    except ValidationErrorDetail as exc:
+    except (ConfigError, ValidationErrorDetail) as exc:
         render_error("Invalid URL.", str(exc))
         raise typer.Exit(code=1) from exc
 
     render_header(APP_NAME, "Media inspection")
     render_status("CHECK", f"Inspecting {validated_url}")
 
-    inspector = MediaInspector()
+    active_cookies = None if ignore_cookies else config.download.cookies
+    inspector = MediaInspector(cookies=active_cookies)
     try:
         media = inspector.inspect(validated_url)
     except YtDlpError as exc:
@@ -293,6 +307,9 @@ def ask_command(
     auto: bool = typer.Option(
         False, "--auto", help="Apply configured fallback policies without prompting."
     ),
+    ignore_cookies: bool = typer.Option(
+        False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
+    ),
 ) -> None:
     """Interpret a natural-language request using AI and execute a validated plan."""
     try:
@@ -305,7 +322,8 @@ def ask_command(
     render_header(APP_NAME, "AI planning")
     render_status("CHECK", "Interpreting request and inspecting media...")
 
-    inspector = MediaInspector()
+    active_cookies = None if ignore_cookies else config.download.cookies
+    inspector = MediaInspector(cookies=active_cookies)
     registry = ToolRegistry(inspector=inspector, config=config)
     orchestrator = AIOrchestrator(provider=provider, registry=registry, config=config)
 
@@ -352,7 +370,7 @@ def ask_command(
         raise typer.Exit(code=0)
 
     render_download_media_info(outcome.media, plan)
-    executor = DownloadExecutor()
+    executor = DownloadExecutor(cookies=active_cookies)
     try:
         ffmpeg_ok = validate_binary("ffmpeg", config.tools.ffmpeg_path).available
         result = executor.execute(
@@ -395,6 +413,9 @@ def chat_command(
         "--auto",
         help="Apply configured fallback policies and execute without confirmation.",
     ),
+    ignore_cookies: bool = typer.Option(
+        False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this session."
+    ),
 ) -> None:
     """Start an interactive AI chat session retaining conversation history for authorized tasks."""
     if non_interactive and not (prompt and prompt.strip()):
@@ -410,8 +431,9 @@ def chat_command(
         raise typer.Exit(code=1) from exc
 
     interactive = not non_interactive and config.interaction.mode == "interactive"
-    inspector = MediaInspector()
-    executor = DownloadExecutor()
+    active_cookies = None if ignore_cookies else config.download.cookies
+    inspector = MediaInspector(cookies=active_cookies)
+    executor = DownloadExecutor(cookies=active_cookies)
     registry = ToolRegistry(
         inspector=inspector,
         config=config,

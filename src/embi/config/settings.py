@@ -34,6 +34,7 @@ class DownloadConfig(BaseModel):
     audio_language: str = "original"
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
+    cookies: str = ""
 
 
 class ResolutionConfig(BaseModel):

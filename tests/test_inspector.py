@@ -1,5 +1,6 @@
 """Unit tests for YtDlpAdapter, metadata normalization, and MediaInspector."""
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -120,3 +121,26 @@ def test_media_inspector_returns_normalized_media() -> None:
     media = inspector.inspect("https://youtube.com/watch?v=abc123")
     assert media.title == "Introduction to Python"
     assert len(media.formats) == 2
+
+
+def test_ytdlp_adapter_inspect_attaches_and_ignores_cookies(tmp_path: Path) -> None:
+    cookie_file = tmp_path / "cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+    mock_ydl.extract_info.return_value = _sample_raw_info()
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        YtDlpAdapter(cookies=str(cookie_file)).inspect("https://youtube.com/watch?v=abc123")
+        assert ydl_cls.call_args.args[0]["cookiefile"] == str(cookie_file)
+
+        YtDlpAdapter(cookies="SID=abc; PREF=1").inspect("https://youtube.com/watch?v=abc123")
+        assert ydl_cls.call_args.args[0]["http_headers"]["Cookie"] == "SID=abc; PREF=1"
+
+        YtDlpAdapter(cookies=str(cookie_file)).inspect(
+            "https://youtube.com/watch?v=abc123", ignore_cookies=True
+        )
+        ignored_opts = ydl_cls.call_args.args[0]
+        assert "cookiefile" not in ignored_opts
+        assert "http_headers" not in ignored_opts

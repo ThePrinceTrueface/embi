@@ -168,3 +168,25 @@ def test_adapter_download_audio_extracts_before_embedding_thumbnail(tmp_path: Pa
         {"key": "FFmpegExtractAudio", "preferredcodec": "m4a", "preferredquality": "0"},
         {"key": "EmbedThumbnail", "already_have_thumbnail": False},
     ]
+
+
+def test_adapter_download_attaches_and_ignores_cookies(tmp_path: Path) -> None:
+    _, plan = _sample_media_and_plan(tmp_path)
+    cookie_file = tmp_path / "cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+    mock_ydl.extract_info.return_value = {}
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        YtDlpAdapter(cookies=str(cookie_file)).download(plan)
+        assert ydl_cls.call_args.args[0]["cookiefile"] == str(cookie_file)
+
+        YtDlpAdapter(cookies="SID=abc; HSID=xyz").download(plan)
+        assert ydl_cls.call_args.args[0]["http_headers"]["Cookie"] == "SID=abc; HSID=xyz"
+
+        YtDlpAdapter(cookies=str(cookie_file)).download(plan, ignore_cookies=True)
+        ignored_opts = ydl_cls.call_args.args[0]
+        assert "cookiefile" not in ignored_opts
+        assert "http_headers" not in ignored_opts

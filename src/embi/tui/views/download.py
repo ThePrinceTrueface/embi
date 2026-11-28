@@ -200,7 +200,7 @@ class DownloadView(VerticalScroll):
             request = self._build_request_from_inputs()
             cfg = self.app.embi_config  # type: ignore[attr-defined]
             self.app.call_from_thread(self._set_status, f"Inspecting {request.url}...")
-            media = MediaInspector().inspect(request.url)
+            media = MediaInspector(cookies=cfg.download.cookies).inspect(request.url)
             plan = build_download_plan(request, media, cfg)
 
             self.app.call_from_thread(
@@ -255,7 +255,7 @@ class DownloadView(VerticalScroll):
 
             self.app.call_from_thread(self._set_status, "Downloading...")
             ffmpeg_ok = validate_binary("ffmpeg", cfg.tools.ffmpeg_path).available
-            result = DownloadExecutor().execute(
+            result = DownloadExecutor(cookies=cfg.download.cookies).execute(
                 plan,
                 media,
                 ffmpeg_available=ffmpeg_ok,
