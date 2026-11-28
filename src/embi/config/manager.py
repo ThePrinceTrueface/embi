@@ -23,11 +23,11 @@ def get_default_config_path() -> Path:
     if os.name == "nt":
         appdata = os.environ.get("APPDATA")
         base_dir = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
-        return base_dir / "embi-ai" / "config.toml"
+        return base_dir / "embi" / "config.toml"
 
     xdg_config = os.environ.get("XDG_CONFIG_HOME")
     base_dir = Path(xdg_config) if xdg_config else Path.home() / ".config"
-    return base_dir / "embi-ai" / "config.toml"
+    return base_dir / "embi" / "config.toml"
 
 
 class ConfigManager:

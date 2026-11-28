@@ -1,4 +1,4 @@
-"""Embi AI package metadata."""
+"""Embi package metadata."""
 
-APP_NAME = "Embi AI"
-__version__ = "0.1.0"
+APP_NAME = "Embi"
+__version__ = "0.2.0"

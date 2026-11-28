@@ -45,10 +45,10 @@ _PROVIDER_DEFAULT_MODELS: dict[str, str] = {
 }
 
 _PROVIDER_API_KEY_ENVS: dict[str, tuple[str, ...]] = {
-    "gemini": ("EMBI_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"),
-    "openai": ("EMBI_AI_API_KEY", "OPENAI_API_KEY"),
-    "openrouter": ("EMBI_AI_API_KEY", "OPENROUTER_API_KEY"),
-    "ollama": ("EMBI_AI_API_KEY",),
+    "gemini": ("EMBI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "openai": ("EMBI_API_KEY", "OPENAI_API_KEY"),
+    "openrouter": ("EMBI_API_KEY", "OPENROUTER_API_KEY"),
+    "ollama": ("EMBI_API_KEY",),
 }
 
 
@@ -61,7 +61,7 @@ def get_provider_defaults(provider_name: str) -> tuple[str, str]:
 def check_provider_api_key(provider_name: str) -> tuple[bool, tuple[str, ...]]:
     """Return whether an API key env var is set for the provider, and accepted env var names."""
     key = provider_name.strip().lower()
-    env_names = _PROVIDER_API_KEY_ENVS.get(key, ("EMBI_AI_API_KEY", "OPENAI_API_KEY"))
+    env_names = _PROVIDER_API_KEY_ENVS.get(key, ("EMBI_API_KEY", "OPENAI_API_KEY"))
     if key == "ollama":
         return True, env_names
     found = any(bool(os.environ.get(name, "").strip()) for name in env_names)
@@ -69,7 +69,7 @@ def check_provider_api_key(provider_name: str) -> tuple[bool, tuple[str, ...]]:
 
 
 def _resolve_api_key(provider_name: str) -> str:
-    env_names = _PROVIDER_API_KEY_ENVS.get(provider_name, ("EMBI_AI_API_KEY", "OPENAI_API_KEY"))
+    env_names = _PROVIDER_API_KEY_ENVS.get(provider_name, ("EMBI_API_KEY", "OPENAI_API_KEY"))
     for env_name in env_names:
         value = os.environ.get(env_name, "").strip()
         if value:

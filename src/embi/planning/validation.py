@@ -129,5 +129,5 @@ def validate_plan(
     if plan_requires_ffmpeg(plan) and not ffmpeg_available:
         raise ValidationErrorDetail(
             "FFmpeg is required for this plan (stream merging or thumbnail embedding), "
-            "but FFmpeg is not configured or available. Run 'embi-ai setup' or 'embi-ai doctor'."
+            "but FFmpeg is not configured or available. Run 'embi setup' or 'embi doctor'."
         )

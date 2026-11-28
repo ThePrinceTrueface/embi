@@ -215,7 +215,7 @@ def _configure_ai(
     if not non_interactive:
         if ai_enabled is None:
             enabled = typer.confirm(
-                "Enable AI natural-language planning ('embi-ai ask')?",
+                "Enable AI natural-language planning ('embi ask')?",
                 default=enabled or bool(ai_provider or ai_model),
             )
         if enabled:
@@ -324,7 +324,7 @@ def setup_command(
         typer.Option("--subtitle-language", "-sl", help="Default subtitle language(s)."),
     ] = None,
     ai: bool | None = typer.Option(
-        None, "--ai/--no-ai", help="Enable or disable AI planning ('embi-ai ask')."
+        None, "--ai/--no-ai", help="Enable or disable AI planning ('embi ask')."
     ),
     ai_provider: str | None = typer.Option(
         None, "--ai-provider", help="AI provider (gemini, openai, openrouter, ollama, custom)."

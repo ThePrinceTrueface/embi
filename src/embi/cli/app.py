@@ -18,7 +18,7 @@ from embi.cli.commands.tui import tui_command
 from embi.cli.presentation import console, render_header, render_status
 
 app = typer.Typer(
-    name="embi-ai",
+    name="embi",
     help="Intelligent media acquisition CLI and media-processing orchestrator.",
     no_args_is_help=True,
     add_completion=False,

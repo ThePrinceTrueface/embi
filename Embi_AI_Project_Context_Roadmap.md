@@ -59,7 +59,7 @@ Embi should support both explicit CLI flags and natural-language requests.
 Examples:
 
 ```bash
-embi-ai download "https://youtube.com/watch?v=xxxx" -l fr -vf mp4 -t -q 720p -s -sf srt
+embi download "https://youtube.com/watch?v=xxxx" -l fr -vf mp4 -t -q 720p -s -sf srt
 ```
 
 The flags above are Embi's own proposed aliases, not yt-dlp's native flags.
@@ -67,7 +67,7 @@ The flags above are Embi's own proposed aliases, not yt-dlp's native flags.
 Natural-language example:
 
 ```bash
-embi-ai "Download this video in French, 720p, with French subtitles and the thumbnail."
+embi "Download this video in French, 720p, with French subtitles and the thumbnail."
 ```
 
 The AI should convert this request into a structured, validated plan.
@@ -103,7 +103,7 @@ Use a command parser, not a custom ad-hoc string parser.
 Suggested command structure:
 
 ```text
-embi-ai
+embi
 ├── download <URL> [options]
 ├── inspect <URL>
 ├── config
@@ -119,13 +119,13 @@ embi-ai
 Proposed examples:
 
 ```bash
-embi-ai inspect "<URL>"
-embi-ai download "<URL>" -q 720p -l fr -s
-embi-ai download "<URL>" --auto
-embi-ai config show
-embi-ai config edit
-embi-ai doctor
-embi-ai setup
+embi inspect "<URL>"
+embi download "<URL>" -q 720p -l fr -s
+embi download "<URL>" --auto
+embi config show
+embi config edit
+embi doctor
+embi setup
 ```
 
 Design the command hierarchy to remain extensible.
@@ -857,11 +857,11 @@ This is a proposed initial configuration. Refine schema and defaults during impl
 ### Configuration commands
 
 ```bash
-embi-ai config show
-embi-ai config edit
-embi-ai config reset
-embi-ai setup
-embi-ai doctor
+embi config show
+embi config edit
+embi config reset
+embi setup
+embi doctor
 ```
 
 `config reset` should require confirmation if it would overwrite existing user settings.
@@ -1073,7 +1073,7 @@ Do not implement presentation styles independently in every command.
 
 ## 14. Setup and Doctor
 
-### `embi-ai setup`
+### `embi setup`
 
 Setup should be an approachable first-run experience:
 
@@ -1087,7 +1087,7 @@ Setup should be an approachable first-run experience:
 8. Validate AI connection only if configured and user agrees.
 9. Report setup status.
 
-### `embi-ai doctor`
+### `embi doctor`
 
 Doctor should diagnose:
 

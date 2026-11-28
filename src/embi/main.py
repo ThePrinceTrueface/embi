@@ -1,4 +1,4 @@
-"""Executable entry point for the Embi AI CLI."""
+"""Executable entry point for the Embi CLI."""
 
 from embi.cli.app import app
 

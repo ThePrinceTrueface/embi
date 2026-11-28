@@ -19,8 +19,8 @@ uv sync
 Verify the installation and system dependencies:
 
 ```powershell
-uv run embi-ai setup
-uv run embi-ai doctor
+uv run embi setup
+uv run embi doctor
 ```
 
 ## Usage
@@ -30,16 +30,16 @@ uv run embi-ai doctor
 Run the interactive setup wizard to configure external tools, download defaults, and AI planning in one pass:
 
 ```powershell
-uv run embi-ai setup
+uv run embi setup
 ```
 
-On Windows, `embi-ai setup` automatically searches both `PATH` and common installation folders (`C:\ffmpeg\bin`, Scoop, Chocolatey, and WinGet packages) for `ffmpeg` and `ffprobe`.
+On Windows, `embi setup` automatically searches both `PATH` and common installation folders (`C:\ffmpeg\bin`, Scoop, Chocolatey, and WinGet packages) for `ffmpeg` and `ffprobe`.
 
 #### Setup sections & workflow flags
 
 - `--only tools|download|ai` : Configure only specific section(s) (can be repeated, e.g. `--only ai --only download`).
 - `--reset` : Reset configuration to factory defaults before applying options.
-- `--doctor` : Run `embi-ai doctor` immediately after saving the configuration.
+- `--doctor` : Run `embi doctor` immediately after saving the configuration.
 - `-n`, `--non-interactive` : Apply provided flags and auto-detected defaults without prompting.
 
 #### Available `setup` options
@@ -57,7 +57,7 @@ On Windows, `embi-ai setup` automatically searches both `PATH` and common instal
 | **Download** | `--thumbnail-mode embed\|sidecar\|both` | Embed in media (default), save next to media, or both |
 | **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |
 | **Download** | `-sl`, `--subtitle-language TEXT` | Default subtitle language(s) (repeatable) |
-| **AI** | `--ai / --no-ai` | Enable or disable `embi-ai ask` |
+| **AI** | `--ai / --no-ai` | Enable or disable `embi ask` |
 | **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `openrouter`, `ollama`, `custom`) |
 | **AI** | `--ai-model TEXT` | Model identifier (auto-suggested per provider) |
 | **AI** | `--ai-base-url URL` | Custom OpenAI-compatible base URL |
@@ -66,28 +66,28 @@ On Windows, `embi-ai setup` automatically searches both `PATH` and common instal
 
 ```powershell
 # Configure Gemini AI + French 1080p defaults with embedded thumbnails, then run doctor
-uv run embi-ai setup --only download --only ai `
+uv run embi setup --only download --only ai `
   -q 1080p -l fr -t --thumbnail-mode embed `
   --ai --ai-provider gemini --ai-model gemini-2.5-flash `
   --doctor -n
 
 # Reconfigure only FFmpeg/FFprobe paths without prompts
-uv run embi-ai setup --only tools -n
+uv run embi setup --only tools -n
 
 # Start fresh from factory defaults
-uv run embi-ai setup --reset
+uv run embi setup --reset
 ```
 
 ### Inspect media before downloading
 
 ```powershell
-uv run embi-ai inspect "https://youtube.com/watch?v=xxxx"
+uv run embi inspect "https://youtube.com/watch?v=xxxx"
 ```
 
 ### Deterministic download with Embi flags
 
 ```powershell
-uv run embi-ai download "https://youtube.com/watch?v=xxxx" -l fr -vf mp4 -t -q 720p -s -sf srt -sl fr
+uv run embi download "https://youtube.com/watch?v=xxxx" -l fr -vf mp4 -t -q 720p -s -sf srt -sl fr
 ```
 
 By default, `-t` / `--thumbnail` embeds the thumbnail directly inside the media file (`--thumbnail-mode embed`). Use `--thumbnail-mode sidecar` to save only a separate image file, or `--thumbnail-mode both` to do both. Language matching is hierarchical (`fr` matches `fr-FR`, `en` matches `en-US`, etc., when the exact tag is unavailable).
@@ -95,7 +95,7 @@ By default, `-t` / `--thumbnail` embeds the thumbnail directly inside the media 
 Automatic mode (applies configured fallback policies without interactive prompts):
 
 ```powershell
-uv run embi-ai download "https://youtube.com/watch?v=xxxx" -q 720p --auto
+uv run embi download "https://youtube.com/watch?v=xxxx" -q 720p --auto
 ```
 
 ### Dedicated audio acquisition (`audio`)
@@ -104,17 +104,17 @@ Download audio only (music, podcasts) with the **original** audio track, **`m4a`
 
 ```powershell
 # Original audio track + m4a + embedded thumbnail
-uv run embi-ai audio "https://youtube.com/watch?v=xxxx"
+uv run embi audio "https://youtube.com/watch?v=xxxx"
 
 # Override format or language, or disable thumbnail
-uv run embi-ai audio "https://youtube.com/watch?v=xxxx" -af mp3 -l fr --no-thumbnail
+uv run embi audio "https://youtube.com/watch?v=xxxx" -af mp3 -l fr --no-thumbnail
 ```
 
-(`embi-ai download "<url>" -a` also defaults to `m4a` in audio-only mode while preserving your configured `audio_language` and `thumbnail` defaults.)
+(`embi download "<url>" -a` also defaults to `m4a` in audio-only mode while preserving your configured `audio_language` and `thumbnail` defaults.)
 
 ### AI-assisted natural-language planning (`ask`)
 
-Configure `[ai]` in your `config.toml` (view path via `uv run embi-ai config show`), for example with **Gemini**:
+Configure `[ai]` in your `config.toml` (view path via `uv run embi config show`), for example with **Gemini**:
 
 ```toml
 [ai]
@@ -128,7 +128,7 @@ Set your API key in the environment and run:
 
 ```powershell
 $env:GEMINI_API_KEY="your-api-key"
-uv run embi-ai ask "Download https://youtube.com/watch?v=xxxx in French, 720p, with French subtitles and thumbnail"
+uv run embi ask "Download https://youtube.com/watch?v=xxxx in French, 720p, with French subtitles and thumbnail"
 ```
 
 ### Interactive AI chat session (`chat`)
@@ -136,15 +136,15 @@ uv run embi-ai ask "Download https://youtube.com/watch?v=xxxx in French, 720p, w
 Use `chat` for a multi-turn conversation that retains your session history and can execute authorized Embi tasks (media inspection, diagnostics, planning, and downloads):
 
 ```powershell
-uv run embi-ai chat
+uv run embi chat
 # Or start with an initial prompt:
-uv run embi-ai chat "Inspect https://youtube.com/watch?v=xxxx and tell me the available audio languages"
+uv run embi chat "Inspect https://youtube.com/watch?v=xxxx and tell me the available audio languages"
 ```
 
 Supported providers out of the box:
-- `gemini` (`GEMINI_API_KEY` or `EMBI_AI_API_KEY`)
-- `openai` (`OPENAI_API_KEY` or `EMBI_AI_API_KEY`)
-- `openrouter` (`OPENROUTER_API_KEY` or `EMBI_AI_API_KEY`, base URL `https://openrouter.ai/api/v1`)
+- `gemini` (`GEMINI_API_KEY` or `EMBI_API_KEY`)
+- `openai` (`OPENAI_API_KEY` or `EMBI_API_KEY`)
+- `openrouter` (`OPENROUTER_API_KEY` or `EMBI_API_KEY`, base URL `https://openrouter.ai/api/v1`)
 - `ollama` (local `http://localhost:11434/v1`, no API key required)
 - Any OpenAI-compatible endpoint via `[ai] base_url`
 
@@ -153,7 +153,7 @@ Supported providers out of the box:
 Launch the full-screen terminal interface (wrapper around Embi AI's download, inspect, AI chat, config, and diagnostics workflows):
 
 ```powershell
-uv run embi-ai tui
+uv run embi tui
 ```
 
 Keyboard shortcuts: `1`–`5` switch tabs (`Download`, `Inspect`, `Chat`, `Config`, `Doctor`), `q` quits.
@@ -161,12 +161,12 @@ Keyboard shortcuts: `1`–`5` switch tabs (`Download`, `Inspect`, `Chat`, `Confi
 ### Configuration management
 
 ```powershell
-uv run embi-ai config show
-uv run embi-ai config edit
-uv run embi-ai config reset
+uv run embi config show
+uv run embi config edit
+uv run embi config reset
 ```
 
-Default output filenames can be configured via `output.filename_style` (or `embi-ai setup --only download --filename-style <style>`):
+Default output filenames can be configured via `output.filename_style` (or `embi setup --only download --filename-style <style>`):
 - `title` (default): `<title>.<ext>`
 - `title_brackets`: `<title> [<channel>].<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
 - `title_parens`: `<title> (<channel>).<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)

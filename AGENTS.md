@@ -16,7 +16,7 @@ Ce fichier définit les règles de travail à suivre dans ce dépôt pour toute 
 
 ## 2. Environnement & Shell (Windows PowerShell + `uv`)
 
-- **Gestionnaire Python :** toujours utiliser `uv run` pour exécuter les outils et tests (`uv run pytest`, `uv run ruff`, `uv run embi-ai`, `uv sync`).
+- **Gestionnaire Python :** toujours utiliser `uv run` pour exécuter les outils et tests (`uv run pytest`, `uv run ruff`, `uv run embi`, `uv sync`).
 - **PowerShell :** utiliser `;` pour séparer des commandes dans une même ligne (ne pas utiliser `&&` ni d'utilitaires Unix absents comme `head`).
 
 ## 3. Contrôle Qualité (obligatoire avant tout commit de code)
@@ -35,4 +35,4 @@ uv run ruff format src tests; uv run ruff check src tests; uv run pytest --tb=sh
 - **Déterminisme avant tout :** l'IA (`src/embi/ai/`) interprète l'intention et produit une proposition structurée ; la résolution (`src/embi/planning/`), la validation (`validation.py`) et l'exécution (`src/embi/execution/`) restent strictement déterministes.
 - **Miniatures (`-t` / `--thumbnail`) :** intégrées dans le conteneur média par défaut (`ThumbnailMode.EMBED`), avec repli automatique en `sidecar` sur les conteneurs incompatibles (ex. `webm`).
 - **Langues :** correspondance hiérarchique via `src/embi/planning/language.py` (`fr` ↔ `fr-FR`, `en` ↔ `en-EN`/`en-US`, etc.) pour les pistes audio et les sous-titres.
-- **Configuration & Setup :** toute nouvelle capacité configurable doit être exposée proprement dans `EmbiConfig` (`src/embi/config/settings.py`), prise en charge dans `embi-ai setup` (`src/embi/cli/commands/system.py`) et documentée dans `README.md`.
+- **Configuration & Setup :** toute nouvelle capacité configurable doit être exposée proprement dans `EmbiConfig` (`src/embi/config/settings.py`), prise en charge dans `embi setup` (`src/embi/cli/commands/system.py`) et documentée dans `README.md`.
