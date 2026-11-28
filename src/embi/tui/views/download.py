@@ -56,6 +56,9 @@ class QueueItemCard(Vertical):
         super().__init__(classes=f"queue-card status-{item.status.value}", **kwargs)
         self.item_id = item.id
         self._item = item
+        self._rendered_status = item.status
+        self._rendered_error = item.error or ""
+        self._rendered_prefs = _prefs_summary(item)
 
     def compose(self) -> ComposeResult:
         item = self._item
@@ -90,6 +93,20 @@ class QueueItemCard(Vertical):
     def on_mount(self) -> None:
         self.query_one(ProgressBar).update(progress=self._item.progress)
 
+    def update_item(self, item: QueueItem) -> bool:
+        """Update progress in-place when structure/status is unchanged; return False to rebuild."""
+        prefs = _prefs_summary(item)
+        error = item.error or ""
+        if (
+            item.status != self._rendered_status
+            or error != self._rendered_error
+            or prefs != self._rendered_prefs
+        ):
+            return False
+        self._item = item
+        self.query_one(ProgressBar).update(progress=item.progress)
+        return True
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
         classes = set(event.button.classes)
@@ -114,7 +131,9 @@ class DownloadView(VerticalScroll):
         super().__init__(**kwargs)
         self._composer_busy = False
         self._queue: DownloadQueueRunner | None = None
+        self._refresh_lock = threading.Lock()
         self._refresh_pending = False
+        self._ui_thread_id: int | None = None
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="panel"):
@@ -188,6 +207,7 @@ class DownloadView(VerticalScroll):
             yield Vertical(id="dl-queue-list")
 
     def on_mount(self) -> None:
+        self._ui_thread_id = threading.get_ident()
         self.sync_from_config()
         self._ensure_queue()
         self._render_queue()
@@ -248,10 +268,7 @@ class DownloadView(VerticalScroll):
         ffmpeg_ok = validate_binary("ffmpeg", cfg.tools.ffmpeg_path).available
 
         def _on_change() -> None:
-            try:
-                self.app.call_from_thread(self._render_queue)
-            except RuntimeError:
-                self._refresh_pending = True
+            self._schedule_queue_refresh()
 
         self._queue = DownloadQueueRunner(
             max_parallel=cfg.download.max_parallel,
@@ -262,11 +279,39 @@ class DownloadView(VerticalScroll):
             on_change=_on_change,
         )
 
+    def _schedule_queue_refresh(self) -> None:
+        with self._refresh_lock:
+            if self._refresh_pending:
+                return
+            self._refresh_pending = True
+
+        if self._ui_thread_id is not None and threading.get_ident() == self._ui_thread_id:
+            self.call_after_refresh(self._flush_queue_refresh)
+            return
+
+        try:
+            self.app.call_from_thread(self._flush_queue_refresh)
+        except RuntimeError:
+            with self._refresh_lock:
+                self._refresh_pending = False
+
+    def _flush_queue_refresh(self) -> None:
+        with self._refresh_lock:
+            self._refresh_pending = False
+        self._render_queue()
+
     def _render_queue(self) -> None:
         queue_list = self.query_one("#dl-queue-list", Vertical)
-        queue_list.remove_children()
         runner = self._ensure_queue()
-        for item in runner.items():
+        items = runner.items()
+        existing_cards = list(queue_list.query(QueueItemCard))
+        if len(existing_cards) == len(items) and all(
+            card.item_id == item.id and card.update_item(item)
+            for card, item in zip(existing_cards, items, strict=True)
+        ):
+            return
+        queue_list.remove_children()
+        for item in items:
             queue_list.mount(QueueItemCard(item))
 
     def _build_request_from_inputs(self) -> MediaRequest:
@@ -306,9 +351,9 @@ class DownloadView(VerticalScroll):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "dl-plan-btn":
-            self._run_composer(enqueue=False)
+            self._start_composer(enqueue=False)
         elif event.button.id == "dl-add-btn":
-            self._run_composer(enqueue=True)
+            self._start_composer(enqueue=True)
         elif event.button.id == "dl-download-all-btn":
             self._download_all()
         elif event.button.id == "dl-clear-btn":
@@ -426,15 +471,22 @@ class DownloadView(VerticalScroll):
 
         self.app.push_screen(ItemSettingsModal(item.request), _apply)
 
-    @work(thread=True)
-    def _run_composer(self, *, enqueue: bool) -> None:
+    def _start_composer(self, *, enqueue: bool) -> None:
         if self._composer_busy:
             return
-        self.app.call_from_thread(self._set_composer_busy, True)
         try:
             request = self._build_request_from_inputs()
+        except ValidationErrorDetail as exc:
+            self._set_status(f"Error: {exc}")
+            return
+        self._set_composer_busy(True)
+        self._set_status(f"Inspecting {request.url}...")
+        self._run_composer(request=request, enqueue=enqueue)
+
+    @work(thread=True)
+    def _run_composer(self, *, request: MediaRequest, enqueue: bool) -> None:
+        try:
             cfg = self.app.embi_config  # type: ignore[attr-defined]
-            self.app.call_from_thread(self._set_status, f"Inspecting {request.url}...")
             media = MediaInspector(cookies=cfg.download.cookies).inspect(request.url)
             plan = build_download_plan(request, media, cfg)
 
@@ -468,7 +520,6 @@ class DownloadView(VerticalScroll):
                 return
 
             self.app.call_from_thread(self._set_status, f"Queued: {media.title or request.url}")
-            self.app.call_from_thread(self._render_queue)
         except (ValidationErrorDetail, YtDlpError) as exc:
             self.app.call_from_thread(self._set_status, f"Error: {exc}")
         finally:

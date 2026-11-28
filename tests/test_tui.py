@@ -69,10 +69,11 @@ def test_tui_tab_navigation_and_inspect_to_download(tmp_path: Path) -> None:
 
 
 def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
-    """Test the new queue-based download flow: Plan (dry-run) + Add to queue + Start."""
+    """Test the queue-based download flow: Plan (dry-run), Add to queue, Settings, and Start."""
     cfg = EmbiConfig()
     cfg.output.directory = str(tmp_path / "dl")
     media = _sample_media()
+    result = DownloadResult(success=True, output_files=[str(tmp_path / "dl" / "Sample Video.mp4")])
 
     async def _run() -> None:
         app = EmbiTuiApp(config=cfg)
@@ -81,6 +82,7 @@ def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
             with (
                 patch("embi.tui.views.download.MediaInspector.inspect", return_value=media),
                 patch("embi.tui.views.download.validate_binary") as mock_bin,
+                patch("embi.execution.queue_runner.DownloadExecutor.execute", return_value=result),
             ):
                 mock_bin.return_value.available = True
 
@@ -89,11 +91,32 @@ def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
                 await app.workers.wait_for_complete()
                 await pilot.pause()
 
-            media_info = str(app.query_one("#dl-media-info", Static).render())
-            assert "Sample Video" in media_info
+                media_info = str(app.query_one("#dl-media-info", Static).render())
+                assert "Sample Video" in media_info
+                status = str(app.query_one("#dl-status", Static).render())
+                assert "dry run" in status.lower() or "plan" in status.lower()
 
-            status = str(app.query_one("#dl-status", Static).render())
-            assert "dry run" in status.lower() or "plan" in status.lower()
+                # Add to queue — must not deadlock between runner lock and UI thread.
+                await pilot.click("#dl-add-btn")
+                await app.workers.wait_for_complete()
+                await pilot.pause(0.05)
+
+                cards = list(app.query(".queue-card"))
+                assert len(cards) == 1
+                assert len(list(app.query(".card-settings"))) == 1
+
+                # Start the queued item and wait for completion.
+                app.query_one(".card-start").scroll_visible(animate=False)
+                await pilot.pause(0.05)
+                await pilot.click(".card-start")
+                for _ in range(40):
+                    await pilot.pause(0.05)
+                    if app.query(".queue-card.status-completed"):
+                        break
+
+                assert len(list(app.query(".queue-card.status-completed"))) == 1
+                # Settings button is hidden once item is no longer PENDING.
+                assert len(list(app.query(".card-settings"))) == 0
 
     asyncio.run(_run())
 

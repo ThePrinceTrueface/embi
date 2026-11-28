@@ -136,7 +136,9 @@ class DownloadQueueRunner:
             raise ValueError("max_parallel must be between 1 and 5 inclusive.")
         with self._lock:
             self.max_parallel = max_parallel
-            self._schedule_locked()
+            changed = self._schedule_locked()
+        if changed:
+            self._notify()
 
     def items(self) -> list[QueueItem]:
         """Return queue items in FIFO insertion order."""
@@ -171,8 +173,8 @@ class DownloadQueueRunner:
             )
             self._items[item.id] = item
             self._order.append(item.id)
-            self._notify()
-            return item
+        self._notify()
+        return item
 
     def update_pending(
         self,
@@ -191,8 +193,8 @@ class DownloadQueueRunner:
             item.request = request.model_copy(deep=True)
             item.plan = plan.model_copy(deep=True)
             item.error = None
-            self._notify()
-            return item
+        self._notify()
+        return item
 
     def start(self, item_id: str) -> None:
         """Request start for a PENDING item, or resume a PAUSED item into the FIFO."""
@@ -202,15 +204,14 @@ class DownloadQueueRunner:
                 item.status = QueueItemStatus.PENDING
                 item.start_requested = True
                 item.error = None
-                self._notify()
                 self._schedule_locked()
-                return
-            if item.status != QueueItemStatus.PENDING:
+            elif item.status == QueueItemStatus.PENDING:
+                item.start_requested = True
+                item.error = None
+                self._schedule_locked()
+            else:
                 raise QueueError(f"Cannot start item in status {item.status.value}.")
-            item.start_requested = True
-            item.error = None
-            self._notify()
-            self._schedule_locked()
+        self._notify()
 
     def start_all(self) -> None:
         """Mark every PENDING item as start-requested and fill free slots."""
@@ -219,8 +220,8 @@ class DownloadQueueRunner:
                 if item.status == QueueItemStatus.PENDING:
                     item.start_requested = True
                     item.error = None
-            self._notify()
             self._schedule_locked()
+        self._notify()
 
     def pause(self, item_id: str) -> None:
         """Stop a RUNNING download while keeping local .part files for resume."""
@@ -232,7 +233,7 @@ class DownloadQueueRunner:
             event = self._cancel_events.get(item_id)
             if event is not None:
                 event.set()
-            self._notify()
+        self._notify()
 
     def resume(self, item_id: str) -> None:
         """Alias for start() on a paused item."""
@@ -246,16 +247,15 @@ class DownloadQueueRunner:
                 paths = list(item.artifact_paths)
                 delete_item_artifacts(paths)
                 self._reset_pending(item)
-                self._notify()
                 self._schedule_locked()
-                return
-            if item.status != QueueItemStatus.RUNNING:
+            elif item.status == QueueItemStatus.RUNNING:
+                self._stop_intents[item_id] = StopIntent.CANCEL
+                event = self._cancel_events.get(item_id)
+                if event is not None:
+                    event.set()
+            else:
                 raise QueueError("Cancel is only available for running or paused items.")
-            self._stop_intents[item_id] = StopIntent.CANCEL
-            event = self._cancel_events.get(item_id)
-            if event is not None:
-                event.set()
-            self._notify()
+        self._notify()
 
     def remove(self, item_id: str) -> None:
         """Remove an item. Active/paused items also delete local execution artifacts."""
@@ -266,17 +266,14 @@ class DownloadQueueRunner:
                 event = self._cancel_events.get(item_id)
                 if event is not None:
                     event.set()
-                self._notify()
-                return
-            if item.status == QueueItemStatus.PAUSED:
+            elif item.status == QueueItemStatus.PAUSED:
                 delete_item_artifacts(list(item.artifact_paths))
                 self._drop_item(item_id)
-                self._notify()
                 self._schedule_locked()
-                return
-            self._drop_item(item_id)
-            self._notify()
-            self._schedule_locked()
+            else:
+                self._drop_item(item_id)
+                self._schedule_locked()
+        self._notify()
 
     def clear_completed(self) -> None:
         """Drop COMPLETED and FAILED items without deleting their output files."""
@@ -288,8 +285,8 @@ class DownloadQueueRunner:
             ]
             for item_id in removable:
                 self._drop_item(item_id)
-            if removable:
-                self._notify()
+        if removable:
+            self._notify()
 
     def shutdown(self, *, wait: bool = True) -> None:
         """Stop accepting work and shut down the worker pool."""
@@ -316,9 +313,10 @@ class DownloadQueueRunner:
     def _running_count(self) -> int:
         return sum(1 for item in self._items.values() if item.status == QueueItemStatus.RUNNING)
 
-    def _schedule_locked(self) -> None:
+    def _schedule_locked(self) -> bool:
         if self._closed:
-            return
+            return False
+        scheduled = False
         while self._running_count() < self.max_parallel:
             next_id = next(
                 (
@@ -330,7 +328,7 @@ class DownloadQueueRunner:
                 None,
             )
             if next_id is None:
-                return
+                return scheduled
             item = self._items[next_id]
             item.status = QueueItemStatus.RUNNING
             item.start_requested = False
@@ -344,7 +342,8 @@ class DownloadQueueRunner:
             self._stop_intents[next_id] = StopIntent.NONE
             future = self._executor.submit(self._run_item, next_id, cancel_event)
             self._futures[next_id] = future
-            self._notify()
+            scheduled = True
+        return scheduled
 
     def _run_item(self, item_id: str, cancel_event: threading.Event) -> None:
         with self._lock:
@@ -435,8 +434,8 @@ class DownloadQueueRunner:
                 item.error = result.error or "Download failed."
                 item.start_requested = False
 
-            self._notify()
             self._schedule_locked()
+        self._notify()
 
     def _execute(
         self,
