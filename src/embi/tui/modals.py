@@ -20,7 +20,8 @@ def format_plan_summary(plan: DownloadPlan) -> str:
     if plan.video_format_id:
         lines.append(f"Video fmt   : {plan.video_format_id} ({plan.container or 'auto'})")
     if plan.audio_format_id:
-        lines.append(f"Audio fmt   : {plan.audio_format_id} ({plan.audio_format or 'auto'})")
+        qual = f", {plan.audio_quality}" if plan.audio_quality else ""
+        lines.append(f"Audio fmt   : {plan.audio_format_id} ({plan.audio_format or 'auto'}{qual})")
     if plan.thumbnail:
         lines.append(f"Thumbnail   : {plan.thumbnail_mode.value}")
     if plan.subtitle_languages:
@@ -89,16 +90,17 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
 
     BINDINGS = [("escape", "cancel", "Cancel")]
 
-    def __init__(self, request: MediaRequest) -> None:
+    def __init__(self, request: MediaRequest, *, title: str | None = None) -> None:
         super().__init__()
         self._request = request.model_copy(deep=True)
+        self._title = (title or "").strip() or request.url
 
     def compose(self) -> ComposeResult:
         req = self._request
         with Vertical(id="modal-box", classes="item-settings-modal"):
             yield Label("Item download settings", id="modal-title")
             with VerticalScroll(id="modal-settings-body"):
-                yield Label(req.url, classes="field-label")
+                yield Label(self._title, classes="field-label")
                 with Horizontal(classes="row"):
                     with Vertical(classes="col"):
                         yield Label("Mode", classes="field-label")
@@ -112,8 +114,15 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
                             id="item-mode",
                         )
                     with Vertical(classes="col"):
-                        yield Label("Quality", classes="field-label")
+                        yield Label("Video quality", classes="field-label")
                         yield Input(value=req.resolution or "", id="item-quality")
+                    with Vertical(classes="col"):
+                        yield Label("Audio quality", classes="field-label")
+                        yield Input(
+                            value=req.audio_quality or "",
+                            placeholder="192kbps",
+                            id="item-audio-quality",
+                        )
                     with Vertical(classes="col-last"):
                         yield Label("Container / Audio format", classes="field-label")
                         fmt = req.audio_format if req.mode == MediaMode.AUDIO else req.container
@@ -171,6 +180,7 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
         updated = self._request.model_copy(deep=True)
         updated.mode = MediaMode.AUDIO if audio_only else MediaMode.VIDEO
         updated.resolution = self.query_one("#item-quality", Input).value.strip() or None
+        updated.audio_quality = self.query_one("#item-audio-quality", Input).value.strip() or None
         updated.container = None if audio_only else fmt
         updated.audio_format = fmt if audio_only else None
         updated.audio_language = self.query_one("#item-lang", Input).value.strip() or None

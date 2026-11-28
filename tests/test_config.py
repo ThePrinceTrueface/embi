@@ -48,6 +48,7 @@ def test_config_manager_save_and_load_roundtrip(tmp_path: Path) -> None:
 
 def test_download_config_max_parallel_bounds() -> None:
     assert EmbiConfig().download.max_parallel == 3
+    assert EmbiConfig().download.audio_quality == "192kbps"
     with pytest.raises(ValidationError):
         EmbiConfig(download={"max_parallel": 0})
     with pytest.raises(ValidationError):

@@ -32,9 +32,10 @@ def _prefs_summary(item: QueueItem) -> str:
     plan = item.plan
     if req.mode == MediaMode.AUDIO:
         fmt = req.audio_format or plan.audio_format or "audio"
+        quality = req.audio_quality or plan.audio_quality or "192kbps"
     else:
         fmt = req.container or plan.container or "video"
-    quality = req.resolution or "default"
+        quality = req.resolution or "default"
     lang = req.audio_language or "original"
     thumb = plan.thumbnail_mode.value if plan.thumbnail else "off"
     return f"{req.mode.value} · {quality} · {fmt} · lang={lang} · thumb={thumb}"
@@ -151,9 +152,12 @@ class DownloadView(VerticalScroll):
                     )
                 with Vertical(classes="col"):
                     yield Label(
-                        "Quality (e.g. best-compatible, 1080p, 720p)", classes="field-label"
+                        "Video quality (e.g. best-compatible, 1080p)", classes="field-label"
                     )
                     yield Input(placeholder="config default", id="dl-quality")
+                with Vertical(classes="col"):
+                    yield Label("Audio quality (e.g. 192kbps, best)", classes="field-label")
+                    yield Input(placeholder="config default", id="dl-audio-quality")
                 with Vertical(classes="col-last"):
                     yield Label("Container / Audio format", classes="field-label")
                     yield Input(placeholder="mp4 / m4a (default)", id="dl-format")
@@ -221,6 +225,9 @@ class DownloadView(VerticalScroll):
         """Populate default switches and placeholders from the active EmbiConfig."""
         cfg = self.app.embi_config  # type: ignore[attr-defined]
         self.query_one("#dl-quality", Input).placeholder = f"default: {cfg.download.quality}"
+        self.query_one(
+            "#dl-audio-quality", Input
+        ).placeholder = f"default: {cfg.download.audio_quality}"
         self.query_one(
             "#dl-format", Input
         ).placeholder = f"default: {cfg.download.container} / {cfg.download.audio_format}"
@@ -322,6 +329,7 @@ class DownloadView(VerticalScroll):
         audio_only = mode_val == MediaMode.AUDIO.value
 
         quality = self.query_one("#dl-quality", Input).value.strip() or None
+        audio_quality = self.query_one("#dl-audio-quality", Input).value.strip() or None
         fmt = self.query_one("#dl-format", Input).value.strip() or None
         lang = self.query_one("#dl-lang", Input).value.strip() or None
         sub_langs_raw = self.query_one("#dl-sub-langs", Input).value.strip()
@@ -341,6 +349,7 @@ class DownloadView(VerticalScroll):
             audio_format=fmt if audio_only else None,
             audio_only=audio_only,
             quality=quality,
+            audio_quality=audio_quality,
             thumbnail=thumb,
             thumbnail_mode=thumb_mode,
             subtitles=subs,
@@ -469,7 +478,10 @@ class DownloadView(VerticalScroll):
             self._set_status("Item settings updated.")
             self._render_queue()
 
-        self.app.push_screen(ItemSettingsModal(item.request), _apply)
+        self.app.push_screen(
+            ItemSettingsModal(item.request, title=item.media.title or item.url),
+            _apply,
+        )
 
     def _start_composer(self, *, enqueue: bool) -> None:
         if self._composer_busy:

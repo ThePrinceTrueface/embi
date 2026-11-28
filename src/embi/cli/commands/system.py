@@ -83,6 +83,7 @@ def _configure_download(
     output_dir: str | None,
     filename_style: FilenameStyle | None,
     quality: str | None,
+    audio_quality: str | None,
     container: str | None,
     audio_format: str | None,
     audio_language: str | None,
@@ -100,6 +101,9 @@ def _configure_download(
         filename_style if filename_style is not None else config.output.filename_style
     )
     resolved_quality = quality if quality is not None else config.download.quality
+    resolved_audio_quality = (
+        audio_quality if audio_quality is not None else config.download.audio_quality
+    )
     resolved_container = container if container is not None else config.download.container
     resolved_audio_fmt = audio_format if audio_format is not None else config.download.audio_format
     resolved_audio_lang = (
@@ -138,6 +142,11 @@ def _configure_download(
             resolved_quality = typer.prompt(
                 "Default video quality (e.g. best-compatible, 1080p, 720p)",
                 default=resolved_quality,
+            )
+        if audio_quality is None:
+            resolved_audio_quality = typer.prompt(
+                "Default audio quality (e.g. 192kbps, 182kbps, best)",
+                default=resolved_audio_quality,
             )
         if container is None:
             resolved_container = typer.prompt(
@@ -204,6 +213,7 @@ def _configure_download(
     config.output.directory = resolved_output.strip() or str(validated_dir)
     config.output.filename_style = resolved_filename_style
     config.download.quality = resolved_quality.strip() or "best-compatible"
+    config.download.audio_quality = resolved_audio_quality.strip() or "192kbps"
     config.download.container = resolved_container.strip() or "mp4"
     config.download.audio_format = resolved_audio_fmt.strip().lower() or "m4a"
     config.download.audio_language = resolved_audio_lang.strip() or "original"
@@ -322,6 +332,12 @@ def setup_command(
     quality: str | None = typer.Option(
         None, "--quality", "-q", help="Default video resolution (e.g. best-compatible, 1080p)."
     ),
+    audio_quality: str | None = typer.Option(
+        None,
+        "--audio-quality",
+        "-aq",
+        help="Default audio quality/bitrate (e.g. 192kbps, 182kbps, best).",
+    ),
     container: str | None = typer.Option(
         None, "--container", "-vf", help="Default media container format (e.g. mp4, mkv)."
     ),
@@ -417,6 +433,7 @@ def setup_command(
             output_dir=output_dir,
             filename_style=filename_style,
             quality=quality,
+            audio_quality=audio_quality,
             container=container,
             audio_format=audio_format,
             audio_language=audio_language,

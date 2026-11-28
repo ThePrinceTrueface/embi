@@ -29,6 +29,7 @@ class DownloadConfig(BaseModel):
 
     media_type: MediaMode = MediaMode.VIDEO
     quality: str = "best-compatible"
+    audio_quality: str = "192kbps"
     container: str = "mp4"
     audio_format: str = "m4a"
     audio_language: str = "original"

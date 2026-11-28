@@ -161,11 +161,20 @@ class YtDlpAdapter:
 
         postprocessors: list[dict[str, Any]] = []
         if plan.media_type == MediaMode.AUDIO and plan.audio_format and plan.audio_format != "best":
+            pref_quality = "0"
+            if plan.audio_quality and plan.audio_quality.strip().lower() not in {
+                "best",
+                "max",
+                "highest",
+            }:
+                digits = "".join(ch for ch in plan.audio_quality if ch.isdigit())
+                if digits:
+                    pref_quality = digits
             postprocessors.append(
                 {
                     "key": "FFmpegExtractAudio",
                     "preferredcodec": plan.audio_format,
-                    "preferredquality": "0",
+                    "preferredquality": pref_quality,
                 }
             )
         if plan.thumbnail and plan.thumbnail_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}:

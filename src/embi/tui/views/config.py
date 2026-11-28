@@ -48,6 +48,9 @@ class ConfigView(VerticalScroll):
                 with Vertical(classes="col"):
                     yield Label("Audio format", classes="field-label")
                     yield Input(id="cfg-audio-format")
+                with Vertical(classes="col"):
+                    yield Label("Audio quality", classes="field-label")
+                    yield Input(id="cfg-audio-quality")
                 with Vertical(classes="col-last"):
                     yield Label("Audio language", classes="field-label")
                     yield Input(id="cfg-audio-lang")
@@ -119,6 +122,7 @@ class ConfigView(VerticalScroll):
         self.query_one("#cfg-quality", Input).value = config.download.quality
         self.query_one("#cfg-container", Input).value = config.download.container
         self.query_one("#cfg-audio-format", Input).value = config.download.audio_format
+        self.query_one("#cfg-audio-quality", Input).value = config.download.audio_quality
         self.query_one("#cfg-audio-lang", Input).value = config.download.audio_language
         self.query_one("#cfg-thumbnail", Switch).value = config.download.thumbnail
         self.query_one("#cfg-thumb-mode", Select).value = config.download.thumbnail_mode.value
@@ -159,6 +163,9 @@ class ConfigView(VerticalScroll):
         cfg.download.container = self.query_one("#cfg-container", Input).value.strip() or "mp4"
         cfg.download.audio_format = (
             self.query_one("#cfg-audio-format", Input).value.strip().lower() or "m4a"
+        )
+        cfg.download.audio_quality = (
+            self.query_one("#cfg-audio-quality", Input).value.strip() or "192kbps"
         )
         cfg.download.audio_language = (
             self.query_one("#cfg-audio-lang", Input).value.strip() or "original"

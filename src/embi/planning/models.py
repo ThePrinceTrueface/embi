@@ -61,6 +61,7 @@ class MediaRequest(BaseModel):
     url: str = Field(min_length=1)
     mode: MediaMode = MediaMode.VIDEO
     resolution: str | None = None
+    audio_quality: str | None = None
     audio_language: str | None = None
     container: str | None = None
     audio_format: str | None = None
@@ -86,6 +87,7 @@ class DownloadPlan(BaseModel):
     audio_format_id: str | None = None
     container: str | None = None
     audio_format: str | None = None
+    audio_quality: str | None = None
     subtitle_languages: list[str] = Field(default_factory=list)
     subtitle_format: str | None = None
     include_auto_subtitles: bool = False

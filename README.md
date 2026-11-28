@@ -175,6 +175,8 @@ Default output filenames can be configured via `output.filename_style` (or `embi
 - `title_brackets`: `<title> [<channel>].<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
 - `title_parens`: `<title> (<channel>).<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
 
+Audio quality can be configured independently from video resolution via `download.audio_quality` (or `embi setup --only download --audio-quality <value>`, default `192kbps`, preferring streams closest to `192kbps` with `182kbps` fallback).
+
 ## Testing & Packaging
 
 ```powershell

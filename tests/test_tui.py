@@ -105,6 +105,19 @@ def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
                 assert len(cards) == 1
                 assert len(list(app.query(".card-settings"))) == 1
 
+                # Open Settings on PENDING item: modal should show video title, not URL,
+                # and expose separate audio_quality field.
+                app.query_one(".card-settings").scroll_visible(animate=False)
+                await pilot.pause(0.05)
+                await pilot.click(".card-settings")
+                await pilot.pause(0.05)
+                labels = [str(lbl.render()) for lbl in app.screen.query(".field-label")]
+                assert any("Sample Video" in text for text in labels)
+                assert all(media.url not in text for text in labels)
+                app.screen.query_one("#item-audio-quality", Input).value = "182kbps"
+                await pilot.click("#modal-confirm")
+                await pilot.pause(0.05)
+
                 # Start the queued item and wait for completion.
                 app.query_one(".card-start").scroll_visible(animate=False)
                 await pilot.pause(0.05)
