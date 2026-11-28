@@ -28,4 +28,4 @@ downloads/
 
 # Preferences
 *.local.*
-./scripts/local/.
+./scripts/local/
