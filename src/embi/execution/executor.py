@@ -12,8 +12,13 @@ from embi.planning.validation import validate_plan
 class DownloadExecutor:
     """Validates and executes a DownloadPlan via configured adapters."""
 
-    def __init__(self, adapter: YtDlpAdapter | None = None) -> None:
-        self.adapter = adapter if adapter is not None else YtDlpAdapter()
+    def __init__(
+        self,
+        adapter: YtDlpAdapter | None = None,
+        *,
+        cookies: str | None = None,
+    ) -> None:
+        self.adapter = adapter if adapter is not None else YtDlpAdapter(cookies=cookies)
 
     def execute(
         self,
@@ -25,9 +30,19 @@ class DownloadExecutor:
         cancel_event: threading.Event | None = None,
         filename_style: FilenameStyle = FilenameStyle.TITLE,
         filename_template: str = "{title}",
+        ignore_cookies: bool = False,
     ) -> DownloadResult:
         """Validate the plan independently and execute the download."""
         validate_plan(plan, media, ffmpeg_available=ffmpeg_available)
+        if ignore_cookies:
+            return self.adapter.download(
+                plan,
+                progress_callback=progress_callback,
+                cancel_event=cancel_event,
+                filename_style=filename_style,
+                filename_template=filename_template,
+                ignore_cookies=True,
+            )
         return self.adapter.download(
             plan,
             progress_callback=progress_callback,

@@ -25,6 +25,7 @@ def test_config_manager_save_and_load_roundtrip(tmp_path: Path) -> None:
     cfg = EmbiConfig()
     cfg.download.media_type = MediaMode.AUDIO
     cfg.download.quality = "720p"
+    cfg.download.cookies = "cookies.txt"
     cfg.subtitles.enabled = True
     cfg.subtitles.languages = ["fr", "en"]
     cfg.ai.timeout_seconds = 30
@@ -36,6 +37,7 @@ def test_config_manager_save_and_load_roundtrip(tmp_path: Path) -> None:
     reloaded = manager.load()
     assert reloaded.download.media_type == MediaMode.AUDIO
     assert reloaded.download.quality == "720p"
+    assert reloaded.download.cookies == "cookies.txt"
     assert reloaded.subtitles.enabled is True
     assert reloaded.subtitles.languages == ["fr", "en"]
     assert reloaded.ai.timeout_seconds == 30

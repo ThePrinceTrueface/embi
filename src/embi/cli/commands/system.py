@@ -90,6 +90,7 @@ def _configure_download(
     thumbnail_mode: ThumbnailMode | None,
     subtitles: bool | None,
     subtitle_languages: list[str] | None,
+    cookies: str | None,
     non_interactive: bool,
 ) -> None:
     """Configure default output directory, media preferences, and subtitle/thumbnail defaults."""
@@ -111,6 +112,7 @@ def _configure_download(
     resolved_sub_langs = (
         subtitle_languages if subtitle_languages is not None else list(config.subtitles.languages)
     )
+    resolved_cookies = cookies if cookies is not None else config.download.cookies
 
     if not non_interactive:
         if output_dir is None:
@@ -172,6 +174,12 @@ def _configure_download(
                 show_default=bool(resolved_sub_langs),
             )
             resolved_sub_langs = [part.strip() for part in langs_raw.split(",") if part.strip()]
+        if cookies is None:
+            resolved_cookies = typer.prompt(
+                "Optional yt-dlp cookies (file path or Cookie header, leave blank to skip)",
+                default=resolved_cookies,
+                show_default=bool(resolved_cookies),
+            )
 
     try:
         validated_dir = validate_output_directory(resolved_output)
@@ -189,6 +197,7 @@ def _configure_download(
     config.download.thumbnail_mode = resolved_thumb_mode
     config.subtitles.enabled = resolved_subs
     config.subtitles.languages = resolved_sub_langs
+    config.download.cookies = resolved_cookies.strip()
 
     render_status(
         "SUCCESS",
@@ -323,6 +332,11 @@ def setup_command(
         list[str] | None,
         typer.Option("--subtitle-language", "-sl", help="Default subtitle language(s)."),
     ] = None,
+    cookies: str | None = typer.Option(
+        None,
+        "--cookies",
+        help="Optional yt-dlp cookies (path to cookies.txt or raw Cookie header string).",
+    ),
     ai: bool | None = typer.Option(
         None, "--ai/--no-ai", help="Enable or disable AI planning ('embi ask')."
     ),
@@ -384,6 +398,7 @@ def setup_command(
             thumbnail_mode=thumbnail_mode,
             subtitles=subtitles,
             subtitle_languages=subtitle_languages,
+            cookies=cookies,
             non_interactive=non_interactive,
         )
 

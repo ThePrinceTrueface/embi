@@ -57,6 +57,7 @@ On Windows, `embi setup` automatically searches both `PATH` and common installat
 | **Download** | `--thumbnail-mode embed\|sidecar\|both` | Embed in media (default), save next to media, or both |
 | **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |
 | **Download** | `-sl`, `--subtitle-language TEXT` | Default subtitle language(s) (repeatable) |
+| **Download** | `--cookies TEXT` | Optional `yt-dlp` cookies (`cookies.txt` path or `Cookie` header) |
 | **AI** | `--ai / --no-ai` | Enable or disable `embi ask` |
 | **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `openrouter`, `ollama`, `custom`) |
 | **AI** | `--ai-model TEXT` | Model identifier (auto-suggested per provider) |
@@ -97,6 +98,8 @@ Automatic mode (applies configured fallback policies without interactive prompts
 ```powershell
 uv run embi download "https://youtube.com/watch?v=xxxx" -q 720p --auto
 ```
+
+If `[download] cookies` is configured in `config.toml` (via `embi setup --cookies ...` or `embi config edit`), `embi` attaches it to every `yt-dlp` request. Pass `--ignore-cookies` to `download`, `audio`, `inspect`, `ask`, or `chat` to perform a request without cookies.
 
 ### Dedicated audio acquisition (`audio`)
 
