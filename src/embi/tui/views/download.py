@@ -156,11 +156,14 @@ class DownloadView(VerticalScroll):
                     )
                     yield Input(placeholder="config default", id="dl-quality")
                 with Vertical(classes="col"):
+                    yield Label("Video container (e.g. mp4, mkv)", classes="field-label")
+                    yield Input(placeholder="config default", id="dl-container")
+                with Vertical(classes="col"):
                     yield Label("Audio quality (e.g. 192kbps, best)", classes="field-label")
                     yield Input(placeholder="config default", id="dl-audio-quality")
                 with Vertical(classes="col-last"):
-                    yield Label("Container / Audio format", classes="field-label")
-                    yield Input(placeholder="mp4 / m4a (default)", id="dl-format")
+                    yield Label("Audio format (e.g. m4a, mp3)", classes="field-label")
+                    yield Input(placeholder="config default", id="dl-audio-format")
 
             with Horizontal(classes="row"):
                 with Vertical(classes="col"):
@@ -225,12 +228,13 @@ class DownloadView(VerticalScroll):
         """Populate default switches and placeholders from the active EmbiConfig."""
         cfg = self.app.embi_config  # type: ignore[attr-defined]
         self.query_one("#dl-quality", Input).placeholder = f"default: {cfg.download.quality}"
+        self.query_one("#dl-container", Input).placeholder = f"default: {cfg.download.container}"
         self.query_one(
             "#dl-audio-quality", Input
         ).placeholder = f"default: {cfg.download.audio_quality}"
         self.query_one(
-            "#dl-format", Input
-        ).placeholder = f"default: {cfg.download.container} / {cfg.download.audio_format}"
+            "#dl-audio-format", Input
+        ).placeholder = f"default: {cfg.download.audio_format}"
         self.query_one("#dl-lang", Input).placeholder = f"default: {cfg.download.audio_language}"
         sub_default = ",".join(cfg.subtitles.languages) or "none"
         self.query_one("#dl-sub-langs", Input).placeholder = f"default: {sub_default}"
@@ -329,8 +333,9 @@ class DownloadView(VerticalScroll):
         audio_only = mode_val == MediaMode.AUDIO.value
 
         quality = self.query_one("#dl-quality", Input).value.strip() or None
+        video_container = self.query_one("#dl-container", Input).value.strip().lower() or None
         audio_quality = self.query_one("#dl-audio-quality", Input).value.strip() or None
-        fmt = self.query_one("#dl-format", Input).value.strip() or None
+        audio_fmt = self.query_one("#dl-audio-format", Input).value.strip().lower() or None
         lang = self.query_one("#dl-lang", Input).value.strip() or None
         sub_langs_raw = self.query_one("#dl-sub-langs", Input).value.strip()
         sub_langs = [p.strip() for p in sub_langs_raw.split(",") if p.strip()] or None
@@ -345,8 +350,8 @@ class DownloadView(VerticalScroll):
             url=validated_url,
             config=cfg,
             audio_language=lang or ("original" if audio_only else None),
-            video_format=None if audio_only else fmt,
-            audio_format=fmt if audio_only else None,
+            video_format=video_container,
+            audio_format=audio_fmt,
             audio_only=audio_only,
             quality=quality,
             audio_quality=audio_quality,

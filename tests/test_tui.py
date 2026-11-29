@@ -114,6 +114,8 @@ def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
                 labels = [str(lbl.render()) for lbl in app.screen.query(".field-label")]
                 assert any("Sample Video" in text for text in labels)
                 assert all(media.url not in text for text in labels)
+                assert app.screen.query_one("#item-container", Input).value == "mp4"
+                assert app.screen.query_one("#item-audio-format", Input).value == "m4a"
                 app.screen.query_one("#item-audio-quality", Input).value = "182kbps"
                 await pilot.click("#modal-confirm")
                 await pilot.pause(0.05)
@@ -172,9 +174,10 @@ def test_tui_chat_markdown_and_confirmation_modal(
             ):
                 app.query_one("#chat-input", Input).value = f"Download {media.url}"
                 await pilot.click("#chat-send-btn")
-                for _ in range(20):
+                for _ in range(60):
                     await pilot.pause(0.05)
                     if app.screen.id != "_default":
+                        await pilot.pause(0.05)
                         break
                 # Confirm the download in ConfirmDownloadModal
                 await pilot.click("#modal-confirm")

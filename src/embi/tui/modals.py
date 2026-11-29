@@ -116,6 +116,14 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
                     with Vertical(classes="col"):
                         yield Label("Video quality", classes="field-label")
                         yield Input(value=req.resolution or "", id="item-quality")
+                    with Vertical(classes="col-last"):
+                        yield Label("Video container", classes="field-label")
+                        yield Input(
+                            value=req.container or "",
+                            placeholder="mp4",
+                            id="item-container",
+                        )
+                with Horizontal(classes="row"):
                     with Vertical(classes="col"):
                         yield Label("Audio quality", classes="field-label")
                         yield Input(
@@ -123,14 +131,17 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
                             placeholder="192kbps",
                             id="item-audio-quality",
                         )
-                    with Vertical(classes="col-last"):
-                        yield Label("Container / Audio format", classes="field-label")
-                        fmt = req.audio_format if req.mode == MediaMode.AUDIO else req.container
-                        yield Input(value=fmt or "", id="item-format")
-                with Horizontal(classes="row"):
                     with Vertical(classes="col"):
+                        yield Label("Audio format", classes="field-label")
+                        yield Input(
+                            value=req.audio_format or "",
+                            placeholder="m4a",
+                            id="item-audio-format",
+                        )
+                    with Vertical(classes="col-last"):
                         yield Label("Audio language", classes="field-label")
                         yield Input(value=req.audio_language or "", id="item-lang")
+                with Horizontal(classes="row"):
                     with Vertical(classes="col"):
                         yield Label("Subtitle languages", classes="field-label")
                         yield Input(
@@ -174,15 +185,16 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
             return
         mode_val = str(self.query_one("#item-mode", Select).value)
         audio_only = mode_val == MediaMode.AUDIO.value
-        fmt = self.query_one("#item-format", Input).value.strip() or None
         sub_raw = self.query_one("#item-sub-langs", Input).value.strip()
         sub_langs = [part.strip() for part in sub_raw.split(",") if part.strip()]
         updated = self._request.model_copy(deep=True)
         updated.mode = MediaMode.AUDIO if audio_only else MediaMode.VIDEO
         updated.resolution = self.query_one("#item-quality", Input).value.strip() or None
         updated.audio_quality = self.query_one("#item-audio-quality", Input).value.strip() or None
-        updated.container = None if audio_only else fmt
-        updated.audio_format = fmt if audio_only else None
+        updated.container = self.query_one("#item-container", Input).value.strip().lower() or None
+        updated.audio_format = (
+            self.query_one("#item-audio-format", Input).value.strip().lower() or None
+        )
         updated.audio_language = self.query_one("#item-lang", Input).value.strip() or None
         updated.output_filename = self.query_one("#item-output-name", Input).value.strip() or None
         updated.thumbnail = self.query_one("#item-thumbnail", Switch).value
