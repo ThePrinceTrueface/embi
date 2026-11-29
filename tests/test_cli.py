@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from embi import __version__
 from embi.cli.app import app
+from embi.cli.presentation import format_plan_size_preview
 from embi.execution.ytdlp_adapter import YtDlpError
 from embi.media.models import (
     AvailabilityState,
@@ -16,9 +17,112 @@ from embi.media.models import (
     NormalizedMedia,
     NormalizedSubtitles,
 )
-from embi.planning.models import DownloadResult
+from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, PlanStatus
 
 runner = CliRunner()
+
+
+def test_format_plan_size_preview_separate_streams() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=size",
+        formats=[
+            NormalizedFormat(
+                format_id="video",
+                has_video=True,
+                filesize_bytes=100 * 1024 * 1024,
+            ),
+            NormalizedFormat(
+                format_id="audio",
+                has_audio=True,
+                filesize_bytes=20 * 1024 * 1024,
+            ),
+        ],
+    )
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="video",
+        audio_format_id="audio",
+    )
+
+    assert format_plan_size_preview(media, plan) == (
+        "Vidéo: 100.0 MB · Audio: 20.0 MB · Total: 120.0 MB"
+    )
+
+
+def test_format_plan_size_preview_muxed_stream() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=muxed",
+        formats=[
+            NormalizedFormat(
+                format_id="muxed",
+                has_video=True,
+                has_audio=True,
+                filesize_bytes=120 * 1024 * 1024,
+            )
+        ],
+    )
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="muxed",
+        audio_format_id=None,
+    )
+
+    assert format_plan_size_preview(media, plan) == "Muxée: 120.0 MB"
+
+
+def test_format_plan_size_preview_unknown_stream_sizes() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=unknown",
+        formats=[
+            NormalizedFormat(format_id="video", has_video=True),
+            NormalizedFormat(format_id="audio", has_audio=True),
+        ],
+    )
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="video",
+        audio_format_id="audio",
+    )
+
+    assert format_plan_size_preview(media, plan) == (
+        "Vidéo: Unknown · Audio: Unknown · Total: Unknown"
+    )
+
+
+def test_format_plan_size_preview_estimates_video_from_bitrate_and_duration() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=estimated",
+        duration_seconds=100,
+        formats=[
+            NormalizedFormat(
+                format_id="video",
+                has_video=True,
+                tbr_kbps=100.0,
+            ),
+            NormalizedFormat(
+                format_id="audio",
+                has_audio=True,
+                abr_kbps=128.0,
+            ),
+        ],
+    )
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="video",
+        audio_format_id="audio",
+    )
+
+    assert format_plan_size_preview(media, plan) == (
+        "Vidéo: 1.2 MB · Audio: 1.5 MB · Total: 2.7 MB"
+    )
 
 
 def test_cli_help() -> None:
