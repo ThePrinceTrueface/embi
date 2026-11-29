@@ -38,7 +38,15 @@ def _media_with_resolutions(heights: list[int]) -> NormalizedMedia:
         title="Test",
         url="https://youtube.com/watch?v=vid1",
         formats=formats,
-        audio_tracks=[NormalizedAudioTrack(language="en", codec="aac", format_ids=["v480"])],
+        audio_tracks=[
+            NormalizedAudioTrack(
+                language="en",
+                codec="aac",
+                is_original=True,
+                format_ids=[f"v{height}" for height in heights],
+                original_format_ids=[f"v{height}" for height in heights],
+            )
+        ],
         audio_availability=AvailabilityState.AVAILABLE,
         subtitles=NormalizedSubtitles(
             manual={"en": ["srt"]},
@@ -92,6 +100,357 @@ def test_upgrade_fallback_succeeds_with_auto_mode() -> None:
     plan = resolve_plan(req, media, EmbiConfig())
     assert plan.status == PlanStatus.READY
     assert plan.video_format_id == "v1080"
+
+
+def test_video_prefers_video_only_with_requested_audio_over_muxed_video() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=language",
+        formats=[
+            NormalizedFormat(
+                format_id="v720-en",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1800.0,
+                abr_kbps=128.0,
+            ),
+            NormalizedFormat(
+                format_id="v720-only",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=False,
+                tbr_kbps=1600.0,
+            ),
+            NormalizedFormat(
+                format_id="a-fr",
+                has_audio=True,
+                tbr_kbps=124.0,
+                abr_kbps=124.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(
+                language="en",
+                format_ids=["v720-en"],
+                original_format_ids=["v720-en"],
+                is_original=True,
+            ),
+            NormalizedAudioTrack(language="fr", format_ids=["a-fr"]),
+        ],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="fr",
+            audio_quality="124kbps",
+        ),
+        media,
+    )
+
+    assert plan.status == PlanStatus.READY
+    assert plan.video_format_id == "v720-only"
+    assert plan.audio_format_id == "a-fr"
+
+
+def test_video_prefers_video_only_over_matching_muxed_at_same_resolution() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=separate-streams",
+        formats=[
+            NormalizedFormat(
+                format_id="v720-only",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=False,
+                tbr_kbps=1600.0,
+            ),
+            NormalizedFormat(
+                format_id="v720-fr",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1800.0,
+                abr_kbps=128.0,
+            ),
+            NormalizedFormat(
+                format_id="a-fr",
+                container="m4a",
+                has_audio=True,
+                tbr_kbps=124.0,
+                abr_kbps=124.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(language="fr", format_ids=["v720-fr", "a-fr"]),
+        ],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            container="mp4",
+            audio_language="fr",
+            audio_quality="124kbps",
+        ),
+        media,
+    )
+
+    assert plan.status == PlanStatus.READY
+    assert plan.video_format_id == "v720-only"
+    assert plan.audio_format_id == "a-fr"
+    assert "download_audio" in plan.actions
+
+
+def test_video_uses_matching_muxed_audio_without_adding_a_second_track() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=muxed",
+        formats=[
+            NormalizedFormat(
+                format_id="v720-fr-160",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1800.0,
+                abr_kbps=160.0,
+            ),
+            NormalizedFormat(
+                format_id="v720-fr-128",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1600.0,
+                abr_kbps=128.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(
+                language="fr",
+                format_ids=["v720-fr-160", "v720-fr-128"],
+            )
+        ],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="fr",
+            audio_quality="124kbps",
+        ),
+        media,
+    )
+
+    assert plan.status == PlanStatus.READY
+    assert plan.video_format_id == "v720-fr-128"
+    assert plan.audio_format_id is None
+    assert "download_audio" not in plan.actions
+
+
+def test_video_warns_when_matching_muxed_audio_bitrate_is_unknown() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=unknown-abr",
+        formats=[
+            NormalizedFormat(
+                format_id="v720-fr",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1800.0,
+            )
+        ],
+        audio_tracks=[NormalizedAudioTrack(language="fr", format_ids=["v720-fr"])],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="fr",
+            audio_quality="124kbps",
+        ),
+        media,
+    )
+
+    assert plan.status == PlanStatus.READY
+    assert plan.video_format_id == "v720-fr"
+    assert plan.audio_format_id is None
+    assert any("Audio bitrate is unknown" in warning for warning in plan.warnings)
+
+
+def test_video_does_not_pair_wrong_muxed_audio_with_requested_language() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=wrong-language",
+        formats=[
+            NormalizedFormat(
+                format_id="v720-en",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1800.0,
+                abr_kbps=128.0,
+            ),
+            NormalizedFormat(
+                format_id="a-fr",
+                has_audio=True,
+                tbr_kbps=124.0,
+                abr_kbps=124.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(language="en", format_ids=["v720-en"]),
+            NormalizedAudioTrack(language="fr", format_ids=["a-fr"]),
+        ],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="fr",
+            audio_quality="124kbps",
+        ),
+        media,
+    )
+
+    assert plan.status == PlanStatus.INFEASIBLE
+    assert "No video format can be paired" in (plan.reason or "")
+
+
+def test_video_requires_verified_original_for_muxed_fallback() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=unknown-original",
+        formats=[
+            NormalizedFormat(
+                format_id="v720-en",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1800.0,
+                abr_kbps=128.0,
+            )
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(
+                language="en",
+                format_ids=["v720-en"],
+                is_original=True,
+            )
+        ],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="original",
+        ),
+        media,
+    )
+
+    assert plan.status == PlanStatus.INFEASIBLE
+    assert "could not be verified" in (plan.reason or "")
+
+
+def test_video_reuses_muxed_format_when_original_track_is_verified() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=verified-original",
+        formats=[
+            NormalizedFormat(
+                format_id="v720-original",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1800.0,
+                abr_kbps=128.0,
+            )
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(
+                language="en",
+                format_ids=["v720-original"],
+                original_format_ids=["v720-original"],
+                is_original=True,
+            )
+        ],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="original",
+        ),
+        media,
+    )
+
+    assert plan.status == PlanStatus.READY
+    assert plan.video_format_id == "v720-original"
+    assert plan.audio_format_id is None
+    assert "download_audio" not in plan.actions
+
+
+def test_video_falls_back_to_video_only_when_no_matching_muxed_format_exists() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=fallback",
+        formats=[
+            NormalizedFormat(
+                format_id="v720-en",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+                tbr_kbps=1800.0,
+                abr_kbps=128.0,
+            ),
+            NormalizedFormat(
+                format_id="v480-only",
+                resolution="480p",
+                height=480,
+                has_video=True,
+                has_audio=False,
+                tbr_kbps=800.0,
+            ),
+            NormalizedFormat(
+                format_id="a-fr",
+                has_audio=True,
+                tbr_kbps=124.0,
+                abr_kbps=124.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(language="en", format_ids=["v720-en"]),
+            NormalizedAudioTrack(language="fr", format_ids=["a-fr"]),
+        ],
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="fr",
+            audio_quality="124kbps",
+        ),
+        media,
+    )
+
+    assert plan.status == PlanStatus.READY
+    assert plan.video_format_id == "v480-only"
+    assert plan.audio_format_id == "a-fr"
+    assert plan.deviations
 
 
 def test_manual_first_subtitles_prompt_for_auto_captions_in_interactive() -> None:
@@ -259,6 +618,7 @@ def test_audio_mode_prefers_original_track_and_defaults_to_m4a() -> None:
                 has_video=False,
                 has_audio=True,
                 tbr_kbps=128.0,
+                abr_kbps=128.0,
             ),
         ],
         audio_tracks=[
@@ -266,7 +626,11 @@ def test_audio_mode_prefers_original_track_and_defaults_to_m4a() -> None:
                 language="fr", codec="opus", is_original=False, format_ids=["251-dub"]
             ),
             NormalizedAudioTrack(
-                language="en", codec="mp4a", is_original=True, format_ids=["140-orig"]
+                language="en",
+                codec="mp4a",
+                is_original=True,
+                format_ids=["140-orig"],
+                original_format_ids=["140-orig"],
             ),
         ],
     )
