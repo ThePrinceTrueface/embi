@@ -144,3 +144,20 @@ def test_ytdlp_adapter_inspect_attaches_and_ignores_cookies(tmp_path: Path) -> N
         ignored_opts = ydl_cls.call_args.args[0]
         assert "cookiefile" not in ignored_opts
         assert "http_headers" not in ignored_opts
+
+
+def test_normalize_extractor_info_marks_approximate_filesize() -> None:
+    media = normalize_extractor_info(
+        {
+            "formats": [
+                {"format_id": "exact", "filesize": 1000},
+                {"format_id": "approximate", "filesize_approx": 2000},
+            ]
+        },
+        url="https://youtube.com/watch?v=size",
+    )
+
+    assert media.formats[0].filesize_bytes == 1000
+    assert media.formats[0].filesize_is_approximate is False
+    assert media.formats[1].filesize_bytes == 2000
+    assert media.formats[1].filesize_is_approximate is True

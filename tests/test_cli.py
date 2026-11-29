@@ -95,7 +95,7 @@ def test_format_plan_size_preview_unknown_stream_sizes() -> None:
     )
 
 
-def test_format_plan_size_preview_estimates_video_from_bitrate_and_duration() -> None:
+def test_format_plan_size_preview_does_not_estimate_size_from_bitrate() -> None:
     media = NormalizedMedia(
         url="https://youtube.com/watch?v=estimated",
         duration_seconds=100,
@@ -121,7 +121,37 @@ def test_format_plan_size_preview_estimates_video_from_bitrate_and_duration() ->
     )
 
     assert format_plan_size_preview(media, plan) == (
-        "Vidéo: 1.2 MB · Audio: 1.5 MB · Total: 2.7 MB"
+        "Vidéo: Unknown · Audio: Unknown · Total: Unknown"
+    )
+
+
+def test_format_plan_size_preview_marks_yt_dlp_approximate_sizes() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=approximate",
+        formats=[
+            NormalizedFormat(
+                format_id="video",
+                has_video=True,
+                filesize_bytes=100 * 1024 * 1024,
+                filesize_is_approximate=True,
+            ),
+            NormalizedFormat(
+                format_id="audio",
+                has_audio=True,
+                filesize_bytes=20 * 1024 * 1024,
+            ),
+        ],
+    )
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="video",
+        audio_format_id="audio",
+    )
+
+    assert format_plan_size_preview(media, plan) == (
+        "Vidéo: ≈100.0 MB · Audio: 20.0 MB · Total: ≈120.0 MB"
     )
 
 

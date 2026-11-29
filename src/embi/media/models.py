@@ -27,6 +27,7 @@ class NormalizedFormat(BaseModel):
     has_video: bool = False
     has_audio: bool = False
     filesize_bytes: int | None = None
+    filesize_is_approximate: bool = False
     tbr_kbps: float | None = None
 
 
