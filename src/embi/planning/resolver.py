@@ -40,45 +40,82 @@ def _parse_audio_bitrate_kbps(audio_quality: str | None) -> float | None:
     return 192.0
 
 
+def _match_audio_track_ids(
+    media: NormalizedMedia, requested_language: str
+) -> tuple[str | None, set[str]]:
+    available_langs = [t.language for t in media.audio_tracks if t.language is not None]
+    matched_langs = resolve_matching_languages(requested_language, available_langs)
+    target_lang = matched_langs[0] if matched_langs else None
+    matching_ids = (
+        {
+            fid
+            for track in media.audio_tracks
+            if track.language == target_lang
+            for fid in track.format_ids
+        }
+        if target_lang is not None
+        else set()
+    )
+    return target_lang, matching_ids
+
+
 def _select_audio_format(
     media: NormalizedMedia,
     requested_language: str | None,
     *,
     audio_quality: str | None = None,
-) -> tuple[NormalizedFormat | None, str | None]:
+    fallback_language: str | None = None,
+    fallback_enabled: bool = False,
+) -> tuple[NormalizedFormat | None, str | None, str | None]:
     audio_formats = [fmt for fmt in media.formats if fmt.has_audio]
     if not audio_formats:
-        return None, "No audio formats are available for this media."
+        return None, "No audio formats are available for this media.", None
+
+    fallback_deviation: str | None = None
+    prefer_original = not requested_language or requested_language == "original"
 
     if requested_language and requested_language != "original":
-        available_langs = [t.language for t in media.audio_tracks if t.language is not None]
-        matched_langs = resolve_matching_languages(requested_language, available_langs)
-        target_lang = matched_langs[0] if matched_langs else None
-        matching_ids = (
-            {
-                fid
-                for track in media.audio_tracks
-                if track.language == target_lang
-                for fid in track.format_ids
-            }
-            if target_lang is not None
-            else set()
-        )
+        _, matching_ids = _match_audio_track_ids(media, requested_language)
         matching = [fmt for fmt in audio_formats if fmt.format_id in matching_ids]
         if not matching:
             available = sorted({t.language for t in media.audio_tracks if t.language is not None})
             avail_text = ", ".join(available) if available else "none detected"
-            return (
-                None,
-                f"Requested audio language '{requested_language}' is unavailable "
-                f"(available: {avail_text}).",
-            )
-        audio_formats = matching
+            if fallback_enabled and fallback_language:
+                fb_clean = fallback_language.strip()
+                if fb_clean == "original":
+                    prefer_original = True
+                    fallback_deviation = (
+                        f"Requested audio language '{requested_language}' unavailable; "
+                        "using fallback language 'original'."
+                    )
+                else:
+                    fb_lang, fb_ids = _match_audio_track_ids(media, fb_clean)
+                    fb_matching = [fmt for fmt in audio_formats if fmt.format_id in fb_ids]
+                    if not fb_matching:
+                        return (
+                            None,
+                            f"Requested audio language '{requested_language}' and fallback "
+                            f"'{fb_clean}' are unavailable (available: {avail_text}).",
+                            None,
+                        )
+                    audio_formats = fb_matching
+                    fallback_deviation = (
+                        f"Requested audio language '{requested_language}' unavailable; "
+                        f"using fallback language '{fb_lang}'."
+                    )
+            else:
+                return (
+                    None,
+                    f"Requested audio language '{requested_language}' is unavailable "
+                    f"(available: {avail_text}).",
+                    None,
+                )
+        else:
+            audio_formats = matching
 
     original_ids = {
         fid for track in media.audio_tracks if track.is_original for fid in track.format_ids
     }
-    prefer_original = not requested_language or requested_language == "original"
     target_kbps = _parse_audio_bitrate_kbps(audio_quality)
 
     if target_kbps is None:
@@ -90,7 +127,7 @@ def _select_audio_format(
             ),
             reverse=True,
         )
-        return audio_formats[0], None
+        return audio_formats[0], None, fallback_deviation
 
     def _bitrate_rank(fmt: NormalizedFormat) -> tuple[bool, bool, int, float, float, float]:
         is_orig = fmt.format_id in original_ids if prefer_original else False
@@ -102,7 +139,7 @@ def _select_audio_format(
         return (not is_orig, fmt.has_video, 0, dist, primary_dist, -tbr)
 
     audio_formats.sort(key=_bitrate_rank)
-    return audio_formats[0], None
+    return audio_formats[0], None, fallback_deviation
 
 
 def resolve_plan(
@@ -123,6 +160,16 @@ def resolve_plan(
     effective_audio_quality = (
         request.audio_quality or cfg.download.audio_quality
     ).strip() or "192kbps"
+    effective_fallback_enabled = (
+        request.fallback_language_enabled
+        if request.fallback_language_enabled is not None
+        else cfg.download.fallback_language_enabled
+    )
+    effective_fallback_lang = (
+        request.fallback_language
+        if request.fallback_language is not None
+        else cfg.download.fallback_language
+    )
 
     if request.mode == MediaMode.VIDEO:
         video_outcome = resolve_video_with_fallback(
@@ -146,8 +193,12 @@ def resolve_plan(
         if not video_fmt.has_audio or (
             request.audio_language and request.audio_language != "original"
         ):
-            audio_fmt, audio_err = _select_audio_format(
-                media, request.audio_language, audio_quality=effective_audio_quality
+            audio_fmt, audio_err, fb_dev = _select_audio_format(
+                media,
+                request.audio_language,
+                audio_quality=effective_audio_quality,
+                fallback_language=effective_fallback_lang,
+                fallback_enabled=effective_fallback_enabled,
             )
             if audio_err is not None:
                 return DownloadPlan(
@@ -159,11 +210,18 @@ def resolve_plan(
                     resolution_level=ResolutionLevel.IMPOSSIBLE,
                     reason=audio_err,
                 )
+            if fb_dev:
+                overall_level = _worst_level(overall_level, ResolutionLevel.LOW_IMPACT_ALTERNATIVE)
+                deviations.append(fb_dev)
             if audio_fmt is not None and audio_fmt.format_id != video_fmt.format_id:
                 actions.append("download_audio")
     else:
-        audio_fmt, audio_err = _select_audio_format(
-            media, request.audio_language, audio_quality=effective_audio_quality
+        audio_fmt, audio_err, fb_dev = _select_audio_format(
+            media,
+            request.audio_language,
+            audio_quality=effective_audio_quality,
+            fallback_language=effective_fallback_lang,
+            fallback_enabled=effective_fallback_enabled,
         )
         if audio_err is not None or audio_fmt is None:
             return DownloadPlan(
@@ -175,6 +233,9 @@ def resolve_plan(
                 resolution_level=ResolutionLevel.IMPOSSIBLE,
                 reason=audio_err or "No audio format available.",
             )
+        if fb_dev:
+            overall_level = _worst_level(overall_level, ResolutionLevel.LOW_IMPACT_ALTERNATIVE)
+            deviations.append(fb_dev)
         actions.append("download_audio")
         resolved_audio_format = (
             request.audio_format or cfg.download.audio_format
@@ -182,7 +243,13 @@ def resolve_plan(
         if resolved_audio_format != "best":
             actions.append("extract_audio")
 
-    sub_outcome = resolve_subtitles_with_fallback(media, request, cfg.subtitles)
+    sub_outcome = resolve_subtitles_with_fallback(
+        media,
+        request,
+        cfg.subtitles,
+        fallback_language=effective_fallback_lang,
+        fallback_enabled=effective_fallback_enabled,
+    )
     if sub_outcome.level == ResolutionLevel.IMPOSSIBLE:
         return DownloadPlan(
             status=PlanStatus.INFEASIBLE,

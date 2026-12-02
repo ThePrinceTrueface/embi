@@ -4,15 +4,30 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Input, Label, Select, Static, Switch
 
+from embi.ai.provider import get_provider_defaults
 from embi.config.manager import ConfigError, ConfigManager
 from embi.config.settings import EmbiConfig, FilenameStyle
 from embi.planning.models import ThumbnailMode
 from embi.planning.validation import ValidationErrorDetail, validate_output_directory
+from embi.tui.choices import (
+    AI_PROVIDER_OPTIONS,
+    AUDIO_FORMAT_OPTIONS,
+    AUDIO_QUALITY_OPTIONS,
+    LANGUAGE_OPTIONS,
+    SUBTITLE_FORMAT_OPTIONS,
+    VIDEO_CONTAINER_OPTIONS,
+    VIDEO_QUALITY_OPTIONS,
+    set_select_value,
+)
 from embi.tui.modals import ConfirmResetModal
 
 
 class ConfigView(VerticalScroll):
     """Wrapper view around EmbiConfig and ConfigManager."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self._loading_config = False
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="panel"):
@@ -41,19 +56,68 @@ class ConfigView(VerticalScroll):
             with Horizontal(classes="row"):
                 with Vertical(classes="col"):
                     yield Label("Video quality", classes="field-label")
-                    yield Input(id="cfg-quality")
+                    yield Select(
+                        VIDEO_QUALITY_OPTIONS,
+                        value="best-compatible",
+                        allow_blank=False,
+                        id="cfg-quality",
+                    )
                 with Vertical(classes="col"):
                     yield Label("Video container", classes="field-label")
-                    yield Input(id="cfg-container")
+                    yield Select(
+                        VIDEO_CONTAINER_OPTIONS,
+                        value="mp4",
+                        allow_blank=False,
+                        id="cfg-container",
+                    )
                 with Vertical(classes="col"):
                     yield Label("Audio format", classes="field-label")
-                    yield Input(id="cfg-audio-format")
+                    yield Select(
+                        AUDIO_FORMAT_OPTIONS,
+                        value="m4a",
+                        allow_blank=False,
+                        id="cfg-audio-format",
+                    )
                 with Vertical(classes="col"):
                     yield Label("Audio quality", classes="field-label")
-                    yield Input(id="cfg-audio-quality")
+                    yield Select(
+                        AUDIO_QUALITY_OPTIONS,
+                        value="192kbps",
+                        allow_blank=False,
+                        id="cfg-audio-quality",
+                    )
                 with Vertical(classes="col-last"):
                     yield Label("Audio language", classes="field-label")
-                    yield Input(id="cfg-audio-lang")
+                    yield Select(
+                        LANGUAGE_OPTIONS,
+                        value="original",
+                        allow_blank=False,
+                        id="cfg-audio-lang",
+                    )
+
+            with Horizontal(classes="row"):
+                with Horizontal(classes="switch-row"):
+                    yield Switch(value=False, id="cfg-lang-fallback-enabled")
+                    yield Label("Language fallback", classes="switch-label")
+                with Vertical(classes="col"):
+                    yield Label("Fallback language", classes="field-label")
+                    yield Select(
+                        LANGUAGE_OPTIONS,
+                        value="original",
+                        allow_blank=False,
+                        id="cfg-lang-fallback",
+                    )
+                with Vertical(classes="col"):
+                    yield Label("Subtitle format", classes="field-label")
+                    yield Select(
+                        SUBTITLE_FORMAT_OPTIONS,
+                        value="srt",
+                        allow_blank=False,
+                        id="cfg-sub-format",
+                    )
+                with Vertical(classes="col-last"):
+                    yield Label("Subtitle languages", classes="field-label")
+                    yield Input(placeholder="fr,en", id="cfg-sub-langs")
 
             with Horizontal(classes="row"):
                 with Horizontal(classes="switch-row"):
@@ -73,9 +137,6 @@ class ConfigView(VerticalScroll):
                 with Horizontal(classes="switch-row"):
                     yield Switch(value=False, id="cfg-subtitles")
                     yield Label("Subtitles", classes="switch-label")
-                with Vertical(classes="col-last"):
-                    yield Label("Subtitle languages", classes="field-label")
-                    yield Input(placeholder="fr,en", id="cfg-sub-langs")
 
             with Horizontal(classes="row"):
                 with Vertical(classes="col"):
@@ -95,8 +156,11 @@ class ConfigView(VerticalScroll):
                     yield Label("AI enabled", classes="switch-label")
                 with Vertical(classes="col"):
                     yield Label("Provider", classes="field-label")
-                    yield Input(
-                        placeholder="gemini / openai / ollama / openrouter", id="cfg-ai-provider"
+                    yield Select(
+                        AI_PROVIDER_OPTIONS,
+                        value="",
+                        allow_blank=False,
+                        id="cfg-ai-provider",
                     )
                 with Vertical(classes="col"):
                     yield Label("Model", classes="field-label")
@@ -117,23 +181,86 @@ class ConfigView(VerticalScroll):
 
     def load_from_config(self, config: EmbiConfig) -> None:
         """Populate form fields from the supplied EmbiConfig."""
-        self.query_one("#cfg-output-dir", Input).value = config.output.directory
-        self.query_one("#cfg-filename-style", Select).value = config.output.filename_style.value
-        self.query_one("#cfg-quality", Input).value = config.download.quality
-        self.query_one("#cfg-container", Input).value = config.download.container
-        self.query_one("#cfg-audio-format", Input).value = config.download.audio_format
-        self.query_one("#cfg-audio-quality", Input).value = config.download.audio_quality
-        self.query_one("#cfg-audio-lang", Input).value = config.download.audio_language
-        self.query_one("#cfg-thumbnail", Switch).value = config.download.thumbnail
-        self.query_one("#cfg-thumb-mode", Select).value = config.download.thumbnail_mode.value
-        self.query_one("#cfg-subtitles", Switch).value = config.subtitles.enabled
-        self.query_one("#cfg-sub-langs", Input).value = ",".join(config.subtitles.languages)
-        self.query_one("#cfg-cookies", Input).value = config.download.cookies
-        self.query_one("#cfg-max-parallel", Input).value = str(config.download.max_parallel)
-        self.query_one("#cfg-ai-enabled", Switch).value = config.ai.enabled
-        self.query_one("#cfg-ai-provider", Input).value = config.ai.provider
-        self.query_one("#cfg-ai-model", Input).value = config.ai.model
-        self.query_one("#cfg-ai-base-url", Input).value = config.ai.base_url
+        self._loading_config = True
+        try:
+            self.query_one("#cfg-output-dir", Input).value = config.output.directory
+            self.query_one("#cfg-filename-style", Select).value = config.output.filename_style.value
+            set_select_value(
+                self.query_one("#cfg-quality", Select),
+                VIDEO_QUALITY_OPTIONS,
+                config.download.quality,
+                default="best-compatible",
+            )
+            set_select_value(
+                self.query_one("#cfg-container", Select),
+                VIDEO_CONTAINER_OPTIONS,
+                config.download.container,
+                default="mp4",
+            )
+            set_select_value(
+                self.query_one("#cfg-audio-format", Select),
+                AUDIO_FORMAT_OPTIONS,
+                config.download.audio_format,
+                default="m4a",
+            )
+            set_select_value(
+                self.query_one("#cfg-audio-quality", Select),
+                AUDIO_QUALITY_OPTIONS,
+                config.download.audio_quality,
+                default="192kbps",
+            )
+            set_select_value(
+                self.query_one("#cfg-audio-lang", Select),
+                LANGUAGE_OPTIONS,
+                config.download.audio_language,
+                default="original",
+            )
+            self.query_one(
+                "#cfg-lang-fallback-enabled", Switch
+            ).value = config.download.fallback_language_enabled
+            set_select_value(
+                self.query_one("#cfg-lang-fallback", Select),
+                LANGUAGE_OPTIONS,
+                config.download.fallback_language,
+                default="original",
+            )
+            set_select_value(
+                self.query_one("#cfg-sub-format", Select),
+                SUBTITLE_FORMAT_OPTIONS,
+                config.subtitles.format,
+                default="srt",
+            )
+            self.query_one("#cfg-thumbnail", Switch).value = config.download.thumbnail
+            self.query_one("#cfg-thumb-mode", Select).value = config.download.thumbnail_mode.value
+            self.query_one("#cfg-subtitles", Switch).value = config.subtitles.enabled
+            self.query_one("#cfg-sub-langs", Input).value = ",".join(config.subtitles.languages)
+            self.query_one("#cfg-cookies", Input).value = config.download.cookies
+            self.query_one("#cfg-max-parallel", Input).value = str(config.download.max_parallel)
+            self.query_one("#cfg-ai-enabled", Switch).value = config.ai.enabled
+            set_select_value(
+                self.query_one("#cfg-ai-provider", Select),
+                AI_PROVIDER_OPTIONS,
+                config.ai.provider,
+                default="",
+            )
+            self.query_one("#cfg-ai-model", Input).value = config.ai.model
+            self.query_one("#cfg-ai-base-url", Input).value = config.ai.base_url
+        finally:
+            self._loading_config = False
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if self._loading_config or event.select.id != "cfg-ai-provider":
+            return
+        provider = str(event.value or "").strip().lower()
+        if not provider:
+            return
+        default_url, default_model = get_provider_defaults(provider)
+        model_input = self.query_one("#cfg-ai-model", Input)
+        url_input = self.query_one("#cfg-ai-base-url", Input)
+        if not model_input.value.strip() and default_model:
+            model_input.value = default_model
+        if not url_input.value.strip() and default_url:
+            url_input.value = default_url
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "cfg-save-btn":
@@ -157,19 +284,16 @@ class ConfigView(VerticalScroll):
         cfg.output.filename_style = FilenameStyle(
             str(self.query_one("#cfg-filename-style", Select).value)
         )
-        cfg.download.quality = (
-            self.query_one("#cfg-quality", Input).value.strip() or "best-compatible"
-        )
-        cfg.download.container = self.query_one("#cfg-container", Input).value.strip() or "mp4"
-        cfg.download.audio_format = (
-            self.query_one("#cfg-audio-format", Input).value.strip().lower() or "m4a"
-        )
-        cfg.download.audio_quality = (
-            self.query_one("#cfg-audio-quality", Input).value.strip() or "192kbps"
-        )
-        cfg.download.audio_language = (
-            self.query_one("#cfg-audio-lang", Input).value.strip() or "original"
-        )
+        cfg.download.quality = str(self.query_one("#cfg-quality", Select).value)
+        cfg.download.container = str(self.query_one("#cfg-container", Select).value).lower()
+        cfg.download.audio_format = str(self.query_one("#cfg-audio-format", Select).value).lower()
+        cfg.download.audio_quality = str(self.query_one("#cfg-audio-quality", Select).value)
+        cfg.download.audio_language = str(self.query_one("#cfg-audio-lang", Select).value)
+        cfg.download.fallback_language_enabled = self.query_one(
+            "#cfg-lang-fallback-enabled", Switch
+        ).value
+        cfg.download.fallback_language = str(self.query_one("#cfg-lang-fallback", Select).value)
+        cfg.subtitles.format = str(self.query_one("#cfg-sub-format", Select).value).lower()
         cfg.download.thumbnail = self.query_one("#cfg-thumbnail", Switch).value
         cfg.download.thumbnail_mode = ThumbnailMode(
             str(self.query_one("#cfg-thumb-mode", Select).value)
@@ -189,7 +313,7 @@ class ConfigView(VerticalScroll):
             return
         cfg.download.max_parallel = max_parallel
         cfg.ai.enabled = self.query_one("#cfg-ai-enabled", Switch).value
-        cfg.ai.provider = self.query_one("#cfg-ai-provider", Input).value.strip().lower()
+        cfg.ai.provider = str(self.query_one("#cfg-ai-provider", Select).value).strip().lower()
         cfg.ai.model = self.query_one("#cfg-ai-model", Input).value.strip()
         cfg.ai.base_url = self.query_one("#cfg-ai-base-url", Input).value.strip()
 

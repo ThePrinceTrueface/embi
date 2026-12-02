@@ -24,6 +24,14 @@ from embi.media.inspector import MediaInspector
 from embi.planning.models import MediaMode, MediaRequest, PlanStatus, ThumbnailMode
 from embi.planning.planner import build_download_plan
 from embi.planning.validation import ValidationErrorDetail, validate_media_url
+from embi.tui.choices import (
+    AUDIO_FORMAT_OPTIONS,
+    AUDIO_QUALITY_OPTIONS,
+    LANGUAGE_OPTIONS,
+    VIDEO_CONTAINER_OPTIONS,
+    VIDEO_QUALITY_OPTIONS,
+    set_select_value,
+)
 from embi.tui.modals import ConfirmDownloadModal, ItemSettingsModal, format_plan_summary
 
 
@@ -151,24 +159,58 @@ class DownloadView(VerticalScroll):
                         id="dl-mode",
                     )
                 with Vertical(classes="col"):
-                    yield Label(
-                        "Video quality (e.g. best-compatible, 1080p)", classes="field-label"
+                    yield Label("Video quality", classes="field-label")
+                    yield Select(
+                        VIDEO_QUALITY_OPTIONS,
+                        value="best-compatible",
+                        allow_blank=False,
+                        id="dl-quality",
                     )
-                    yield Input(placeholder="config default", id="dl-quality")
                 with Vertical(classes="col"):
-                    yield Label("Video container (e.g. mp4, mkv)", classes="field-label")
-                    yield Input(placeholder="config default", id="dl-container")
+                    yield Label("Video container", classes="field-label")
+                    yield Select(
+                        VIDEO_CONTAINER_OPTIONS,
+                        value="mp4",
+                        allow_blank=False,
+                        id="dl-container",
+                    )
                 with Vertical(classes="col"):
-                    yield Label("Audio quality (e.g. 192kbps, best)", classes="field-label")
-                    yield Input(placeholder="config default", id="dl-audio-quality")
+                    yield Label("Audio quality", classes="field-label")
+                    yield Select(
+                        AUDIO_QUALITY_OPTIONS,
+                        value="192kbps",
+                        allow_blank=False,
+                        id="dl-audio-quality",
+                    )
                 with Vertical(classes="col-last"):
-                    yield Label("Audio format (e.g. m4a, mp3)", classes="field-label")
-                    yield Input(placeholder="config default", id="dl-audio-format")
+                    yield Label("Audio format", classes="field-label")
+                    yield Select(
+                        AUDIO_FORMAT_OPTIONS,
+                        value="m4a",
+                        allow_blank=False,
+                        id="dl-audio-format",
+                    )
 
             with Horizontal(classes="row"):
                 with Vertical(classes="col"):
                     yield Label("Audio language", classes="field-label")
-                    yield Input(placeholder="original / fr / en", id="dl-lang")
+                    yield Select(
+                        LANGUAGE_OPTIONS,
+                        value="original",
+                        allow_blank=False,
+                        id="dl-lang",
+                    )
+                with Horizontal(classes="switch-row"):
+                    yield Switch(value=False, id="dl-lang-fallback-enabled")
+                    yield Label("Language fallback", classes="switch-label")
+                with Vertical(classes="col"):
+                    yield Label("Fallback language", classes="field-label")
+                    yield Select(
+                        LANGUAGE_OPTIONS,
+                        value="original",
+                        allow_blank=False,
+                        id="dl-lang-fallback",
+                    )
                 with Vertical(classes="col"):
                     yield Label("Subtitle languages", classes="field-label")
                     yield Input(placeholder="fr,en (optional)", id="dl-sub-langs")
@@ -225,17 +267,47 @@ class DownloadView(VerticalScroll):
             self._queue = None
 
     def sync_from_config(self) -> None:
-        """Populate default switches and placeholders from the active EmbiConfig."""
+        """Populate default switches, selects, and placeholders from the active EmbiConfig."""
         cfg = self.app.embi_config  # type: ignore[attr-defined]
-        self.query_one("#dl-quality", Input).placeholder = f"default: {cfg.download.quality}"
-        self.query_one("#dl-container", Input).placeholder = f"default: {cfg.download.container}"
+        set_select_value(
+            self.query_one("#dl-quality", Select),
+            VIDEO_QUALITY_OPTIONS,
+            cfg.download.quality,
+            default="best-compatible",
+        )
+        set_select_value(
+            self.query_one("#dl-container", Select),
+            VIDEO_CONTAINER_OPTIONS,
+            cfg.download.container,
+            default="mp4",
+        )
+        set_select_value(
+            self.query_one("#dl-audio-quality", Select),
+            AUDIO_QUALITY_OPTIONS,
+            cfg.download.audio_quality,
+            default="192kbps",
+        )
+        set_select_value(
+            self.query_one("#dl-audio-format", Select),
+            AUDIO_FORMAT_OPTIONS,
+            cfg.download.audio_format,
+            default="m4a",
+        )
+        set_select_value(
+            self.query_one("#dl-lang", Select),
+            LANGUAGE_OPTIONS,
+            cfg.download.audio_language,
+            default="original",
+        )
         self.query_one(
-            "#dl-audio-quality", Input
-        ).placeholder = f"default: {cfg.download.audio_quality}"
-        self.query_one(
-            "#dl-audio-format", Input
-        ).placeholder = f"default: {cfg.download.audio_format}"
-        self.query_one("#dl-lang", Input).placeholder = f"default: {cfg.download.audio_language}"
+            "#dl-lang-fallback-enabled", Switch
+        ).value = cfg.download.fallback_language_enabled
+        set_select_value(
+            self.query_one("#dl-lang-fallback", Select),
+            LANGUAGE_OPTIONS,
+            cfg.download.fallback_language,
+            default="original",
+        )
         sub_default = ",".join(cfg.subtitles.languages) or "none"
         self.query_one("#dl-sub-langs", Input).placeholder = f"default: {sub_default}"
         self.query_one(
@@ -332,11 +404,13 @@ class DownloadView(VerticalScroll):
         mode_val = str(self.query_one("#dl-mode", Select).value)
         audio_only = mode_val == MediaMode.AUDIO.value
 
-        quality = self.query_one("#dl-quality", Input).value.strip() or None
-        video_container = self.query_one("#dl-container", Input).value.strip().lower() or None
-        audio_quality = self.query_one("#dl-audio-quality", Input).value.strip() or None
-        audio_fmt = self.query_one("#dl-audio-format", Input).value.strip().lower() or None
-        lang = self.query_one("#dl-lang", Input).value.strip() or None
+        quality = str(self.query_one("#dl-quality", Select).value)
+        video_container = str(self.query_one("#dl-container", Select).value).lower()
+        audio_quality = str(self.query_one("#dl-audio-quality", Select).value)
+        audio_fmt = str(self.query_one("#dl-audio-format", Select).value).lower()
+        lang = str(self.query_one("#dl-lang", Select).value)
+        fallback_enabled = self.query_one("#dl-lang-fallback-enabled", Switch).value
+        fallback_lang = str(self.query_one("#dl-lang-fallback", Select).value)
         sub_langs_raw = self.query_one("#dl-sub-langs", Input).value.strip()
         sub_langs = [p.strip() for p in sub_langs_raw.split(",") if p.strip()] or None
         out_name = self.query_one("#dl-output-name", Input).value.strip() or None
@@ -350,6 +424,8 @@ class DownloadView(VerticalScroll):
             url=validated_url,
             config=cfg,
             audio_language=lang or ("original" if audio_only else None),
+            fallback_language_enabled=fallback_enabled,
+            fallback_language=fallback_lang,
             video_format=video_container,
             audio_format=audio_fmt,
             audio_only=audio_only,

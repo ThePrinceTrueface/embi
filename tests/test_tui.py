@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from textual.widgets import DataTable, Input, Select, Static, Tab, TabbedContent
+from textual.widgets import DataTable, Input, Select, Static, Switch, Tab, TabbedContent
 
 from embi.ai.schemas import AIResponse, ToolCall
 from embi.config.settings import EmbiConfig, FilenameStyle
@@ -114,9 +114,9 @@ def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
                 labels = [str(lbl.render()) for lbl in app.screen.query(".field-label")]
                 assert any("Sample Video" in text for text in labels)
                 assert all(media.url not in text for text in labels)
-                assert app.screen.query_one("#item-container", Input).value == "mp4"
-                assert app.screen.query_one("#item-audio-format", Input).value == "m4a"
-                app.screen.query_one("#item-audio-quality", Input).value = "182kbps"
+                assert app.screen.query_one("#item-container", Select).value == "mp4"
+                assert app.screen.query_one("#item-audio-format", Select).value == "m4a"
+                app.screen.query_one("#item-audio-quality", Select).value = "256kbps"
                 await pilot.click("#modal-confirm")
                 await pilot.pause(0.05)
 
@@ -206,6 +206,8 @@ def test_tui_config_save_and_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: P
             await pilot.press("4")
             await pilot.pause(0.05)
             app.query_one("#cfg-filename-style", Select).value = FilenameStyle.TITLE_PARENS.value
+            app.query_one("#cfg-save-btn").scroll_visible(animate=False)
+            await pilot.pause(0.05)
             await pilot.click("#cfg-save-btn")
             await pilot.pause()
             assert 'filename_style = "title_parens"' in cfg_path.read_text(encoding="utf-8")
@@ -292,5 +294,54 @@ def test_tui_queue_adds_newest_item_on_top(tmp_path: Path) -> None:
             titles = [str(card.query_one(".queue-card-title", Static).render()) for card in cards]
             assert titles[0] == "Second Video"
             assert titles[1] == "Sample Video"
+
+    asyncio.run(_run())
+
+
+def test_tui_select_controls_and_language_fallback(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """DownloadView and ConfigView expose Select dropdowns and language fallback toggle."""
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            # DownloadView uses Select controls for quality, container, audio, and languages.
+            assert app.query_one("#dl-quality", Select).value == "best-compatible"
+            assert app.query_one("#dl-container", Select).value == "mp4"
+            assert app.query_one("#dl-audio-quality", Select).value == "192kbps"
+            assert app.query_one("#dl-audio-format", Select).value == "m4a"
+            assert app.query_one("#dl-lang", Select).value == "original"
+            assert app.query_one("#dl-lang-fallback-enabled", Switch).value is False
+            assert app.query_one("#dl-lang-fallback", Select).value == "original"
+
+            # ConfigView saves fallback language and AI provider via Select controls.
+            await pilot.press("4")
+            await pilot.pause(0.05)
+            app.query_one("#cfg-quality", Select).value = "720p"
+            app.query_one("#cfg-audio-quality", Select).value = "320kbps"
+            app.query_one("#cfg-lang-fallback-enabled", Switch).value = True
+            app.query_one("#cfg-lang-fallback", Select).value = "en"
+            app.query_one("#cfg-sub-format", Select).value = "vtt"
+            app.query_one("#cfg-ai-provider", Select).value = "gemini"
+            await pilot.pause(0.05)
+            assert app.query_one("#cfg-ai-model", Input).value == "gemini-2.5-flash"
+
+            app.query_one("#cfg-save-btn").scroll_visible(animate=False)
+            await pilot.pause(0.05)
+            await pilot.click("#cfg-save-btn")
+            await pilot.pause(0.05)
+
+            saved_text = cfg_path.read_text(encoding="utf-8")
+            assert 'quality = "720p"' in saved_text
+            assert 'audio_quality = "320kbps"' in saved_text
+            assert "fallback_language_enabled = true" in saved_text
+            assert 'fallback_language = "en"' in saved_text
+            assert 'format = "vtt"' in saved_text
+            assert 'provider = "gemini"' in saved_text
 
     asyncio.run(_run())

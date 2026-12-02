@@ -33,6 +33,8 @@ class DownloadConfig(BaseModel):
     container: str = "mp4"
     audio_format: str = "m4a"
     audio_language: str = "original"
+    fallback_language_enabled: bool = False
+    fallback_language: str = "original"
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
     cookies: str = ""

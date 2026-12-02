@@ -53,6 +53,8 @@ On Windows, `embi setup` automatically searches both `PATH` and common installat
 | **Download** | `-vf`, `--container TEXT` | Default container (`mp4`, `mkv`, `webm`) |
 | **Download** | `-af`, `--audio-format TEXT` | Default audio format (`m4a`, `mp3`, `opus`, `flac`) |
 | **Download** | `-l`, `--audio-language TEXT` | Default audio language (`original`, `fr`, `en`, …) |
+| **Download** | `--fallback-language-enabled` / `--no-fallback-language` | Enable or disable automatic fallback language |
+| **Download** | `--fallback-language TEXT` | Fallback language when requested language is unavailable |
 | **Download** | `-t`, `--thumbnail / --no-thumbnail` | Enable or disable thumbnails by default |
 | **Download** | `--thumbnail-mode embed\|sidecar\|both` | Embed in media (default), save next to media, or both |
 | **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |

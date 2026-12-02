@@ -63,6 +63,8 @@ class MediaRequest(BaseModel):
     resolution: str | None = None
     audio_quality: str | None = None
     audio_language: str | None = None
+    fallback_language_enabled: bool | None = None
+    fallback_language: str | None = None
     container: str | None = None
     audio_format: str | None = None
     subtitles: SubtitlePreferences = Field(default_factory=SubtitlePreferences)

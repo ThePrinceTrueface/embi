@@ -27,6 +27,8 @@ def build_media_request(
     thumbnail_mode: ThumbnailMode | None = None,
     quality: str | None = None,
     audio_quality: str | None = None,
+    fallback_language_enabled: bool | None = None,
+    fallback_language: str | None = None,
     subtitles: bool | None = None,
     subtitle_format: str | None = None,
     audio_only: bool = False,
@@ -93,6 +95,16 @@ def build_media_request(
         ),
         audio_language=(
             audio_language if audio_language is not None else config.download.audio_language
+        ),
+        fallback_language_enabled=(
+            fallback_language_enabled
+            if fallback_language_enabled is not None
+            else config.download.fallback_language_enabled
+        ),
+        fallback_language=(
+            fallback_language
+            if fallback_language is not None
+            else config.download.fallback_language
         ),
         container=video_format if video_format is not None else config.download.container,
         audio_format=audio_format if audio_format is not None else config.download.audio_format,

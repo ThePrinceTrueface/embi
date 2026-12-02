@@ -6,6 +6,14 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select, Static, Switch
 
 from embi.planning.models import DownloadPlan, MediaMode, MediaRequest, ThumbnailMode
+from embi.tui.choices import (
+    AUDIO_FORMAT_OPTIONS,
+    AUDIO_QUALITY_OPTIONS,
+    LANGUAGE_OPTIONS,
+    VIDEO_CONTAINER_OPTIONS,
+    VIDEO_QUALITY_OPTIONS,
+    options_with_value,
+)
 
 
 def format_plan_summary(plan: DownloadPlan) -> str:
@@ -115,33 +123,60 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
                         )
                     with Vertical(classes="col"):
                         yield Label("Video quality", classes="field-label")
-                        yield Input(value=req.resolution or "", id="item-quality")
+                        yield Select(
+                            options_with_value(VIDEO_QUALITY_OPTIONS, req.resolution),
+                            value=req.resolution or "best-compatible",
+                            allow_blank=False,
+                            id="item-quality",
+                        )
                     with Vertical(classes="col-last"):
                         yield Label("Video container", classes="field-label")
-                        yield Input(
-                            value=req.container or "",
-                            placeholder="mp4",
+                        yield Select(
+                            options_with_value(VIDEO_CONTAINER_OPTIONS, req.container),
+                            value=req.container or "mp4",
+                            allow_blank=False,
                             id="item-container",
                         )
                 with Horizontal(classes="row"):
                     with Vertical(classes="col"):
                         yield Label("Audio quality", classes="field-label")
-                        yield Input(
-                            value=req.audio_quality or "",
-                            placeholder="192kbps",
+                        yield Select(
+                            options_with_value(AUDIO_QUALITY_OPTIONS, req.audio_quality),
+                            value=req.audio_quality or "192kbps",
+                            allow_blank=False,
                             id="item-audio-quality",
                         )
                     with Vertical(classes="col"):
                         yield Label("Audio format", classes="field-label")
-                        yield Input(
-                            value=req.audio_format or "",
-                            placeholder="m4a",
+                        yield Select(
+                            options_with_value(AUDIO_FORMAT_OPTIONS, req.audio_format),
+                            value=req.audio_format or "m4a",
+                            allow_blank=False,
                             id="item-audio-format",
                         )
                     with Vertical(classes="col-last"):
                         yield Label("Audio language", classes="field-label")
-                        yield Input(value=req.audio_language or "", id="item-lang")
+                        yield Select(
+                            options_with_value(LANGUAGE_OPTIONS, req.audio_language),
+                            value=req.audio_language or "original",
+                            allow_blank=False,
+                            id="item-lang",
+                        )
                 with Horizontal(classes="row"):
+                    with Horizontal(classes="switch-row"):
+                        yield Switch(
+                            value=bool(req.fallback_language_enabled),
+                            id="item-lang-fallback-enabled",
+                        )
+                        yield Label("Language fallback", classes="switch-label")
+                    with Vertical(classes="col"):
+                        yield Label("Fallback language", classes="field-label")
+                        yield Select(
+                            options_with_value(LANGUAGE_OPTIONS, req.fallback_language),
+                            value=req.fallback_language or "original",
+                            allow_blank=False,
+                            id="item-lang-fallback",
+                        )
                     with Vertical(classes="col"):
                         yield Label("Subtitle languages", classes="field-label")
                         yield Input(
@@ -189,13 +224,15 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
         sub_langs = [part.strip() for part in sub_raw.split(",") if part.strip()]
         updated = self._request.model_copy(deep=True)
         updated.mode = MediaMode.AUDIO if audio_only else MediaMode.VIDEO
-        updated.resolution = self.query_one("#item-quality", Input).value.strip() or None
-        updated.audio_quality = self.query_one("#item-audio-quality", Input).value.strip() or None
-        updated.container = self.query_one("#item-container", Input).value.strip().lower() or None
-        updated.audio_format = (
-            self.query_one("#item-audio-format", Input).value.strip().lower() or None
-        )
-        updated.audio_language = self.query_one("#item-lang", Input).value.strip() or None
+        updated.resolution = str(self.query_one("#item-quality", Select).value)
+        updated.audio_quality = str(self.query_one("#item-audio-quality", Select).value)
+        updated.container = str(self.query_one("#item-container", Select).value).lower()
+        updated.audio_format = str(self.query_one("#item-audio-format", Select).value).lower()
+        updated.audio_language = str(self.query_one("#item-lang", Select).value)
+        updated.fallback_language_enabled = self.query_one(
+            "#item-lang-fallback-enabled", Switch
+        ).value
+        updated.fallback_language = str(self.query_one("#item-lang-fallback", Select).value)
         updated.output_filename = self.query_one("#item-output-name", Input).value.strip() or None
         updated.thumbnail = self.query_one("#item-thumbnail", Switch).value
         updated.thumbnail_mode = ThumbnailMode(

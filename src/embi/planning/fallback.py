@@ -132,6 +132,9 @@ def resolve_subtitles_with_fallback(
     media: NormalizedMedia,
     request: MediaRequest,
     subtitles_config: SubtitlesConfig,
+    *,
+    fallback_language: str | None = None,
+    fallback_enabled: bool = False,
 ) -> SubtitleResolutionOutcome:
     """Resolve subtitle languages while respecting manual vs. automatic policies."""
     if not request.subtitles.enabled:
@@ -193,6 +196,19 @@ def resolve_subtitles_with_fallback(
                     "and auto-captions are disallowed."
                 ),
             )
+
+        if fallback_enabled and fallback_language and fallback_language != "original":
+            fb_manual = resolve_matching_languages(fallback_language, media.subtitles.manual.keys())
+            if fb_manual:
+                if fb_manual[0] not in selected:
+                    selected.append(fb_manual[0])
+                if level == ResolutionLevel.EXACT_MATCH:
+                    level = ResolutionLevel.LOW_IMPACT_ALTERNATIVE
+                deviations.append(
+                    f"Requested subtitle language '{lang}' unavailable; "
+                    f"using fallback language '{fb_manual[0]}'."
+                )
+                continue
 
         return SubtitleResolutionOutcome(
             languages=[],

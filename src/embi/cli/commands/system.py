@@ -87,6 +87,8 @@ def _configure_download(
     container: str | None,
     audio_format: str | None,
     audio_language: str | None,
+    fallback_language_enabled: bool | None,
+    fallback_language: str | None,
     thumbnail: bool | None,
     thumbnail_mode: ThumbnailMode | None,
     subtitles: bool | None,
@@ -108,6 +110,14 @@ def _configure_download(
     resolved_audio_fmt = audio_format if audio_format is not None else config.download.audio_format
     resolved_audio_lang = (
         audio_language if audio_language is not None else config.download.audio_language
+    )
+    resolved_fallback_enabled = (
+        fallback_language_enabled
+        if fallback_language_enabled is not None
+        else config.download.fallback_language_enabled
+    )
+    resolved_fallback_lang = (
+        fallback_language if fallback_language is not None else config.download.fallback_language
     )
     resolved_thumb = thumbnail if thumbnail is not None else config.download.thumbnail
     resolved_thumb_mode = (
@@ -160,6 +170,16 @@ def _configure_download(
             resolved_audio_lang = typer.prompt(
                 "Default audio language (e.g. original, fr, en)",
                 default=resolved_audio_lang,
+            )
+        if fallback_language_enabled is None:
+            resolved_fallback_enabled = typer.confirm(
+                "Enable fallback language when primary language is unavailable?",
+                default=resolved_fallback_enabled,
+            )
+        if resolved_fallback_enabled and fallback_language is None:
+            resolved_fallback_lang = typer.prompt(
+                "Default fallback language (e.g. original, en, fr)",
+                default=resolved_fallback_lang,
             )
         if thumbnail is None:
             resolved_thumb = typer.confirm(
@@ -217,6 +237,8 @@ def _configure_download(
     config.download.container = resolved_container.strip() or "mp4"
     config.download.audio_format = resolved_audio_fmt.strip().lower() or "m4a"
     config.download.audio_language = resolved_audio_lang.strip() or "original"
+    config.download.fallback_language_enabled = resolved_fallback_enabled
+    config.download.fallback_language = resolved_fallback_lang.strip() or "original"
     config.download.thumbnail = resolved_thumb
     config.download.thumbnail_mode = resolved_thumb_mode
     config.subtitles.enabled = resolved_subs
@@ -347,6 +369,16 @@ def setup_command(
     audio_language: str | None = typer.Option(
         None, "--audio-language", "-l", help="Default audio language (e.g. original, fr, en)."
     ),
+    fallback_language_enabled: bool | None = typer.Option(
+        None,
+        "--fallback-language-enabled/--no-fallback-language",
+        help="Enable fallback language when requested language is unavailable.",
+    ),
+    fallback_language: str | None = typer.Option(
+        None,
+        "--fallback-language",
+        help="Default fallback language (e.g. original, en, fr).",
+    ),
     thumbnail: bool | None = typer.Option(
         None, "--thumbnail/--no-thumbnail", "-t", help="Enable thumbnail download by default."
     ),
@@ -437,6 +469,8 @@ def setup_command(
             container=container,
             audio_format=audio_format,
             audio_language=audio_language,
+            fallback_language_enabled=fallback_language_enabled,
+            fallback_language=fallback_language,
             thumbnail=thumbnail,
             thumbnail_mode=thumbnail_mode,
             subtitles=subtitles,

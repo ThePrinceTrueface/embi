@@ -291,3 +291,95 @@ def test_audio_mode_prefers_original_track_and_defaults_to_m4a() -> None:
         "download_thumbnail",
         "embed_thumbnail",
     ]
+
+
+def test_video_resolution_falls_back_to_closest_available() -> None:
+    """When 720p is unavailable, the closest lower available resolution (e.g. 600p) is chosen."""
+    media = NormalizedMedia(
+        id="vid600",
+        title="600p Video",
+        url="https://youtube.com/watch?v=vid600",
+        formats=[
+            NormalizedFormat(
+                format_id="v480",
+                container="mp4",
+                resolution="480p",
+                height=480,
+                has_video=True,
+                has_audio=True,
+            ),
+            NormalizedFormat(
+                format_id="v600",
+                container="mp4",
+                resolution="600p",
+                height=600,
+                has_video=True,
+                has_audio=True,
+            ),
+        ],
+    )
+    plan = resolve_plan(MediaRequest(url=media.url, resolution="720p"), media, EmbiConfig())
+    assert plan.status == PlanStatus.READY
+    assert plan.video_format_id == "v600"
+    assert plan.resolution_level == ResolutionLevel.LOW_IMPACT_ALTERNATIVE
+    assert any("600p" in dev for dev in plan.deviations)
+
+
+def test_language_fallback_enabled_vs_disabled() -> None:
+    """Fallback language is only used when fallback_language_enabled is True."""
+    media = NormalizedMedia(
+        id="langfb",
+        title="Fallback Lang Test",
+        url="https://youtube.com/watch?v=langfb",
+        formats=[
+            NormalizedFormat(
+                format_id="136",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=False,
+            ),
+            NormalizedFormat(
+                format_id="140-en",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+                tbr_kbps=128.0,
+            ),
+        ],
+        audio_tracks=[
+            NormalizedAudioTrack(
+                language="en", codec="mp4a", is_original=True, format_ids=["140-en"]
+            ),
+        ],
+    )
+
+    plan_strict = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="es",
+            fallback_language_enabled=False,
+            fallback_language="en",
+        ),
+        media,
+        EmbiConfig(),
+    )
+    assert plan_strict.status == PlanStatus.INFEASIBLE
+
+    plan_fallback = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            audio_language="es",
+            fallback_language_enabled=True,
+            fallback_language="en",
+        ),
+        media,
+        EmbiConfig(),
+    )
+    assert plan_fallback.status == PlanStatus.READY
+    assert plan_fallback.audio_format_id == "140-en"
+    assert plan_fallback.resolution_level == ResolutionLevel.LOW_IMPACT_ALTERNATIVE
+    assert any("fallback language" in dev.lower() for dev in plan_fallback.deviations)
