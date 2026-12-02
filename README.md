@@ -1,8 +1,8 @@
-# Embi AI
+# Embi
 
-Intelligent media acquisition CLI and media-processing orchestrator.
+**Embi** (by Ebinasoft) is an intelligent YouTube & media scraper CLI and TUI built for extracting videos and media assets with precision.
 
-Embi AI combines a deterministic `yt-dlp` + `FFmpeg`/`FFprobe` execution core with an optional, provider-independent AI planning assistant (`Gemini`, `OpenAI`, `Ollama`, or any OpenAI-compatible endpoint).
+Designed primarily around YouTube scraping and downloading, Embi lets you download videos, audio-only streams, subtitles, and thumbnails—including **multi-language audio track selection** for dubbed/localized YouTube videos—through a deterministic `yt-dlp` + `FFmpeg`/`FFprobe` execution core, optionally assisted by an AI planning layer (`Gemini`, `OpenAI`, `Ollama`, or any OpenAI-compatible endpoint).
 
 ## Prerequisites
 
