@@ -314,7 +314,7 @@ class DownloadView(VerticalScroll):
     def _render_queue(self) -> None:
         queue_list = self.query_one("#dl-queue-list", Vertical)
         runner = self._ensure_queue()
-        items = runner.items()
+        items = list(reversed(runner.items()))
         existing_cards = list(queue_list.query(QueueItemCard))
         if len(existing_cards) == len(items) and all(
             card.item_id == item.id and card.update_item(item)

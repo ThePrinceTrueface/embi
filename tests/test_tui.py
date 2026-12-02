@@ -255,3 +255,42 @@ def test_tui_active_tab_label_remains_visible(tmp_path: Path) -> None:
             _assert_active_tab_visible(app, "Download")
 
     asyncio.run(_run())
+
+
+def test_tui_queue_adds_newest_item_on_top(tmp_path: Path) -> None:
+    """Newly added queue items must appear at the top of the visual stack."""
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+    first = _sample_media()
+    second = _sample_media().model_copy(
+        update={
+            "id": "vid2",
+            "title": "Second Video",
+            "url": "https://youtube.com/watch?v=vid2",
+        }
+    )
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            with patch(
+                "embi.tui.views.download.MediaInspector.inspect",
+                side_effect=[first, second],
+            ):
+                app.query_one("#dl-url", Input).value = first.url
+                await pilot.click("#dl-add-btn")
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+
+                app.query_one("#dl-url", Input).value = second.url
+                await pilot.click("#dl-add-btn")
+                await app.workers.wait_for_complete()
+                await pilot.pause()
+
+            cards = list(app.query("#dl-queue-list QueueItemCard"))
+            assert len(cards) == 2
+            titles = [str(card.query_one(".queue-card-title", Static).render()) for card in cards]
+            assert titles[0] == "Second Video"
+            assert titles[1] == "Sample Video"
+
+    asyncio.run(_run())

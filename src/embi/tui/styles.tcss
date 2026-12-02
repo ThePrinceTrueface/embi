@@ -1,33 +1,33 @@
-/* Sober, minimalist opencode-inspired theme for Embi AI TUI */
+/* YouTube-inspired dark theme for Embi TUI */
 
 Screen {
-    background: #0c0e12;
-    color: #e6edf3;
+    background: #0f0f0f;
+    color: #f1f1f1;
     layout: vertical;
 }
 
 #top-bar {
     height: 3;
-    background: #12151b;
-    border-bottom: solid #252b36;
+    background: #181818;
+    border-bottom: solid #2a2a2a;
     padding: 1 2;
     layout: horizontal;
 }
 
 #top-title {
     width: 1fr;
-    color: #e6edf3;
+    color: #f1f1f1;
     text-style: bold;
 }
 
 #top-ai-badge {
     width: auto;
-    color: #7d8590;
+    color: #aaaaaa;
 }
 
 TabbedContent {
     height: 1fr;
-    background: #0c0e12;
+    background: #0f0f0f;
 }
 
 ContentSwitcher {
@@ -36,38 +36,38 @@ ContentSwitcher {
 }
 
 Tabs {
-    background: #12151b;
+    background: #181818;
 }
 
 Tabs > Underline > .underline--bar {
-    color: #8b5cf6;
-    background: #252b36;
+    color: #ff0033;
+    background: #2a2a2a;
 }
 
 Tabs:focus > Underline > .underline--bar {
-    color: #8b5cf6;
-    background: #2f3642;
+    color: #ff0033;
+    background: #383838;
 }
 
 Tab {
-    color: #7d8590;
+    color: #aaaaaa;
     background: transparent;
     padding: 0 2;
 }
 
 Tab:hover {
-    color: #e6edf3;
+    color: #f1f1f1;
 }
 
 Tab.-active {
-    color: #e6edf3;
-    background: #1e1830;
+    color: #f1f1f1;
+    background: #2b1418;
     text-style: bold;
 }
 
 Tabs:focus .-active {
-    color: #e6edf3;
-    background: #1e1830;
+    color: #f1f1f1;
+    background: #2b1418;
     text-style: bold;
 }
 
@@ -77,13 +77,13 @@ TabPane {
 }
 
 Footer {
-    background: #12151b;
-    color: #7d8590;
-    border-top: solid #252b36;
+    background: #181818;
+    color: #aaaaaa;
+    border-top: solid #2a2a2a;
 }
 
 .section-title {
-    color: #7d8590;
+    color: #aaaaaa;
     text-style: bold;
     margin-top: 1;
     margin-bottom: 0;
@@ -91,8 +91,8 @@ Footer {
 
 .panel {
     height: auto;
-    background: #12151b;
-    border: solid #252b36;
+    background: #181818;
+    border: solid #2a2a2a;
     padding: 1 2;
     margin-bottom: 1;
 }
@@ -115,7 +115,7 @@ Footer {
 }
 
 .field-label {
-    color: #7d8590;
+    color: #aaaaaa;
     margin-bottom: 0;
 }
 
@@ -127,76 +127,76 @@ Footer {
 }
 
 .switch-label {
-    color: #e6edf3;
+    color: #f1f1f1;
     padding: 0 1;
 }
 
 Input {
-    background: #0c0e12;
-    color: #e6edf3;
-    border: solid #252b36;
+    background: #0f0f0f;
+    color: #f1f1f1;
+    border: solid #2a2a2a;
     padding: 0 1;
 }
 
 Input:focus {
-    border: solid #8b5cf6;
+    border: solid #ff0033;
 }
 
 Select > SelectCurrent {
-    background: #0c0e12;
-    color: #e6edf3;
-    border: solid #252b36;
+    background: #0f0f0f;
+    color: #f1f1f1;
+    border: solid #2a2a2a;
 }
 
 Select:focus > SelectCurrent {
-    border: solid #8b5cf6;
+    border: solid #ff0033;
 }
 
 Button {
-    background: #181c24;
-    color: #e6edf3;
-    border: solid #2f3642;
+    background: #212121;
+    color: #f1f1f1;
+    border: solid #383838;
     margin-right: 1;
     min-width: 12;
 }
 
 Button:hover {
-    background: #222733;
-    border: solid #444c56;
+    background: #2c2c2c;
+    border: solid #525252;
 }
 
 Button.-primary {
-    background: #1e1830;
-    color: #d2bfff;
-    border: solid #8b5cf6;
+    background: #3b0d14;
+    color: #ffccd5;
+    border: solid #ff0033;
 }
 
 Button.-primary:hover {
-    background: #2a2144;
+    background: #52121d;
 }
 
 Button.-error {
-    background: #261417;
-    color: #ffa198;
-    border: solid #f85149;
+    background: #2a120d;
+    color: #ffad99;
+    border: solid #ff5c33;
 }
 
 DataTable {
-    background: #12151b;
-    color: #e6edf3;
-    border: solid #252b36;
+    background: #181818;
+    color: #f1f1f1;
+    border: solid #2a2a2a;
     height: 1fr;
 }
 
 DataTable > .datatable--header {
-    background: #181c24;
-    color: #7d8590;
+    background: #212121;
+    color: #aaaaaa;
     text-style: bold;
 }
 
 DataTable > .datatable--cursor {
-    background: #1e1830;
-    color: #e6edf3;
+    background: #2b1418;
+    color: #f1f1f1;
 }
 
 ProgressBar {
@@ -204,24 +204,24 @@ ProgressBar {
 }
 
 ProgressBar > .bar--bar {
-    color: #8b5cf6;
-    background: #252b36;
+    color: #ff0033;
+    background: #2a2a2a;
 }
 
 ProgressBar > .bar--complete {
-    color: #2ea043;
+    color: #2ba640;
 }
 
 .status-line {
-    color: #7d8590;
+    color: #aaaaaa;
     margin-top: 1;
 }
 
 /* Chat View */
 #chat-log {
     height: 1fr;
-    background: #0c0e12;
-    border: solid #252b36;
+    background: #0f0f0f;
+    border: solid #2a2a2a;
     padding: 1 2;
     margin-bottom: 1;
 }
@@ -233,27 +233,27 @@ ProgressBar > .bar--complete {
 }
 
 .chat-user {
-    border-left: thick #3b4252;
-    background: #12151b;
+    border-left: thick #3f3f3f;
+    background: #181818;
 }
 
 .chat-assistant {
-    border-left: thick #8b5cf6;
-    background: #12151b;
+    border-left: thick #ff0033;
+    background: #181818;
 }
 
 .chat-system {
-    border-left: thick #58a6ff;
-    background: #12151b;
+    border-left: thick #3ea6ff;
+    background: #181818;
 }
 
 .chat-error {
-    border-left: thick #f85149;
-    background: #1c1215;
+    border-left: thick #ff5c33;
+    background: #221310;
 }
 
 .chat-role {
-    color: #7d8590;
+    color: #aaaaaa;
     text-style: bold;
     margin-bottom: 0;
 }
@@ -293,14 +293,14 @@ ProgressBar > .bar--complete {
 
 .queue-card {
     height: auto;
-    background: #0c0e12;
-    border: solid #252b36;
+    background: #0f0f0f;
+    border: solid #2a2a2a;
     padding: 1 1;
     margin-bottom: 1;
 }
 
 .queue-card.status-running {
-    border: solid #8b5cf6;
+    border: solid #ff0033;
 }
 
 .queue-card.status-paused {
@@ -308,11 +308,11 @@ ProgressBar > .bar--complete {
 }
 
 .queue-card.status-completed {
-    border: solid #2ea043;
+    border: solid #2ba640;
 }
 
 .queue-card.status-failed {
-    border: solid #f85149;
+    border: solid #ff5c33;
 }
 
 .queue-card-header {
@@ -323,18 +323,18 @@ ProgressBar > .bar--complete {
 
 .queue-card-title {
     width: 1fr;
-    color: #e6edf3;
+    color: #f1f1f1;
     text-style: bold;
 }
 
 .queue-status-badge {
     width: auto;
-    color: #7d8590;
+    color: #aaaaaa;
     text-style: bold;
 }
 
 .queue-card.status-running .queue-status-badge {
-    color: #d2bfff;
+    color: #ff6b81;
 }
 
 .queue-card.status-paused .queue-status-badge {
@@ -346,11 +346,11 @@ ProgressBar > .bar--complete {
 }
 
 .queue-card.status-failed .queue-status-badge {
-    color: #ffa198;
+    color: #ffad99;
 }
 
 .queue-card-prefs {
-    color: #7d8590;
+    color: #aaaaaa;
     margin-top: 0;
 }
 
@@ -364,14 +364,14 @@ ProgressBar > .bar--complete {
 }
 
 .queue-card-error {
-    color: #ffa198;
+    color: #ffad99;
     margin-top: 1;
 }
 
 /* Modals */
 ConfirmDownloadModal, ConfirmResetModal, ItemSettingsModal {
     align: center middle;
-    background: rgba(12, 14, 18, 0.8);
+    background: rgba(15, 15, 15, 0.85);
 }
 
 .item-settings-modal {
@@ -389,19 +389,19 @@ ConfirmDownloadModal, ConfirmResetModal, ItemSettingsModal {
     width: 72;
     max-width: 90%;
     height: auto;
-    background: #12151b;
-    border: solid #2f3642;
+    background: #181818;
+    border: solid #383838;
     padding: 1 2;
 }
 
 #modal-title {
-    color: #e6edf3;
+    color: #f1f1f1;
     text-style: bold;
     margin-bottom: 1;
 }
 
 #modal-body {
-    color: #c9d1d9;
+    color: #d4d4d4;
     margin-bottom: 1;
 }
 
