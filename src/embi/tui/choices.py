@@ -55,11 +55,34 @@ LANGUAGE_OPTIONS: list[tuple[str, str]] = [
     ("ru (Русский)", "ru"),
 ]
 
+SUBTITLE_LANGUAGE_OPTIONS: list[tuple[str, str]] = [
+    ("(none)", ""),
+    ("fr (Français)", "fr"),
+    ("en (English)", "en"),
+    ("fr,en (Français + English)", "fr,en"),
+    ("en,fr (English + Français)", "en,fr"),
+    ("es (Español)", "es"),
+    ("de (Deutsch)", "de"),
+    ("it (Italiano)", "it"),
+    ("pt (Português)", "pt"),
+    ("ja (日本語)", "ja"),
+    ("ko (한국어)", "ko"),
+    ("zh (中文)", "zh"),
+    ("ar (العربية)", "ar"),
+    ("ru (Русский)", "ru"),
+]
+
 SUBTITLE_FORMAT_OPTIONS: list[tuple[str, str]] = [
     ("srt", "srt"),
     ("vtt", "vtt"),
     ("ass", "ass"),
     ("ttml", "ttml"),
+]
+
+FILENAME_STYLE_OPTIONS: list[tuple[str, str]] = [
+    ("title", "title"),
+    ("title_brackets", "title_brackets"),
+    ("title_parens", "title_parens"),
 ]
 
 AI_PROVIDER_OPTIONS: list[tuple[str, str]] = [

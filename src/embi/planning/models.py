@@ -73,6 +73,7 @@ class MediaRequest(BaseModel):
     embed_metadata: bool = False
     output_dir: str = "./downloads"
     output_filename: str | None = None
+    filename_style: str | None = None
     auto: bool = False
     interactive: bool = True
     debug: bool = False

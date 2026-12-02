@@ -116,7 +116,11 @@ def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
                 assert all(media.url not in text for text in labels)
                 assert app.screen.query_one("#item-container", Select).value == "mp4"
                 assert app.screen.query_one("#item-audio-format", Select).value == "m4a"
+                assert app.screen.query_one("#item-sub-langs", Select).value == ""
+                assert app.screen.query_one("#item-filename-style", Select).value == "title"
                 app.screen.query_one("#item-audio-quality", Select).value = "256kbps"
+                app.screen.query_one("#item-sub-langs", Select).value = "fr,en"
+                app.screen.query_one("#item-filename-style", Select).value = "title_brackets"
                 await pilot.click("#modal-confirm")
                 await pilot.pause(0.05)
 
@@ -318,8 +322,10 @@ def test_tui_select_controls_and_language_fallback(
             assert app.query_one("#dl-lang", Select).value == "original"
             assert app.query_one("#dl-lang-fallback-enabled", Switch).value is False
             assert app.query_one("#dl-lang-fallback", Select).value == "original"
+            assert app.query_one("#dl-sub-langs", Select).value == ""
+            assert app.query_one("#dl-filename-style", Select).value == "title"
 
-            # ConfigView saves fallback language and AI provider via Select controls.
+            # ConfigView saves fallback, subtitle languages, and AI provider via Select controls.
             await pilot.press("4")
             await pilot.pause(0.05)
             app.query_one("#cfg-quality", Select).value = "720p"
@@ -327,6 +333,7 @@ def test_tui_select_controls_and_language_fallback(
             app.query_one("#cfg-lang-fallback-enabled", Switch).value = True
             app.query_one("#cfg-lang-fallback", Select).value = "en"
             app.query_one("#cfg-sub-format", Select).value = "vtt"
+            app.query_one("#cfg-sub-langs", Select).value = "fr,en"
             app.query_one("#cfg-ai-provider", Select).value = "gemini"
             await pilot.pause(0.05)
             assert app.query_one("#cfg-ai-model", Input).value == "gemini-2.5-flash"
@@ -342,6 +349,7 @@ def test_tui_select_controls_and_language_fallback(
             assert "fallback_language_enabled = true" in saved_text
             assert 'fallback_language = "en"' in saved_text
             assert 'format = "vtt"' in saved_text
+            assert 'languages = ["fr", "en"]' in saved_text
             assert 'provider = "gemini"' in saved_text
 
     asyncio.run(_run())

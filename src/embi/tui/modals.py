@@ -3,13 +3,15 @@
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, Select, Static, Switch
+from textual.widgets import Button, Label, Select, Static, Switch
 
 from embi.planning.models import DownloadPlan, MediaMode, MediaRequest, ThumbnailMode
 from embi.tui.choices import (
     AUDIO_FORMAT_OPTIONS,
     AUDIO_QUALITY_OPTIONS,
+    FILENAME_STYLE_OPTIONS,
     LANGUAGE_OPTIONS,
+    SUBTITLE_LANGUAGE_OPTIONS,
     VIDEO_CONTAINER_OPTIONS,
     VIDEO_QUALITY_OPTIONS,
     options_with_value,
@@ -179,13 +181,21 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
                         )
                     with Vertical(classes="col"):
                         yield Label("Subtitle languages", classes="field-label")
-                        yield Input(
-                            value=",".join(req.subtitles.languages),
+                        sub_value = ",".join(req.subtitles.languages)
+                        yield Select(
+                            options_with_value(SUBTITLE_LANGUAGE_OPTIONS, sub_value),
+                            value=sub_value,
+                            allow_blank=False,
                             id="item-sub-langs",
                         )
                     with Vertical(classes="col-last"):
-                        yield Label("Output filename", classes="field-label")
-                        yield Input(value=req.output_filename or "", id="item-output-name")
+                        yield Label("Filename style", classes="field-label")
+                        yield Select(
+                            options_with_value(FILENAME_STYLE_OPTIONS, req.filename_style),
+                            value=req.filename_style or "title",
+                            allow_blank=False,
+                            id="item-filename-style",
+                        )
                 with Horizontal(classes="row"):
                     with Horizontal(classes="switch-row"):
                         yield Switch(value=req.thumbnail, id="item-thumbnail")
@@ -220,7 +230,7 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
             return
         mode_val = str(self.query_one("#item-mode", Select).value)
         audio_only = mode_val == MediaMode.AUDIO.value
-        sub_raw = self.query_one("#item-sub-langs", Input).value.strip()
+        sub_raw = str(self.query_one("#item-sub-langs", Select).value or "").strip()
         sub_langs = [part.strip() for part in sub_raw.split(",") if part.strip()]
         updated = self._request.model_copy(deep=True)
         updated.mode = MediaMode.AUDIO if audio_only else MediaMode.VIDEO
@@ -233,7 +243,7 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
             "#item-lang-fallback-enabled", Switch
         ).value
         updated.fallback_language = str(self.query_one("#item-lang-fallback", Select).value)
-        updated.output_filename = self.query_one("#item-output-name", Input).value.strip() or None
+        updated.filename_style = str(self.query_one("#item-filename-style", Select).value)
         updated.thumbnail = self.query_one("#item-thumbnail", Switch).value
         updated.thumbnail_mode = ThumbnailMode(
             str(self.query_one("#item-thumb-mode", Select).value)

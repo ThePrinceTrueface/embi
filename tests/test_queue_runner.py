@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from embi.config.settings import FilenameStyle
 from embi.execution.queue_runner import (
     DownloadQueueRunner,
     QueueError,
@@ -348,3 +349,28 @@ def test_max_parallel_constructor_validation() -> None:
         DownloadQueueRunner(max_parallel=0)
     with pytest.raises(ValueError, match="max_parallel"):
         DownloadQueueRunner(max_parallel=6)
+
+
+def test_per_item_filename_style_overrides_runner_default() -> None:
+    seen_styles: list[object] = []
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        seen_styles.append(kwargs.get("filename_style"))
+        return DownloadResult(success=True)
+
+    runner = DownloadQueueRunner(
+        max_parallel=1,
+        filename_style=FilenameStyle.TITLE,
+        execute_fn=_execute,
+    )
+    req = _request("https://youtube.com/watch?v=style1").model_copy(
+        update={"filename_style": FilenameStyle.TITLE_BRACKETS.value}
+    )
+    item = runner.add(request=req, media=_media(req.url), plan=_plan(req.url))
+    runner.start(item.id)
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item.id).status != QueueItemStatus.COMPLETED:
+        time.sleep(0.01)
+    runner.shutdown()
+
+    assert seen_styles == [FilenameStyle.TITLE_BRACKETS]

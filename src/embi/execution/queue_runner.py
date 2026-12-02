@@ -391,6 +391,13 @@ class DownloadQueueRunner:
                     current.progress = 100.0
             self._notify()
 
+        item_filename_style = self.filename_style
+        if request.filename_style:
+            try:
+                item_filename_style = FilenameStyle(request.filename_style)
+            except ValueError:
+                item_filename_style = self.filename_style
+
         try:
             result = self._execute(
                 plan,
@@ -398,6 +405,7 @@ class DownloadQueueRunner:
                 progress_callback=_on_progress,
                 cancel_event=cancel_event,
                 ignore_cookies=request.ignore_cookies,
+                filename_style=item_filename_style,
             )
         except Exception as exc:  # pragma: no cover - defensive boundary
             result = DownloadResult(success=False, error=str(exc))
@@ -445,7 +453,9 @@ class DownloadQueueRunner:
         progress_callback: ProgressCallback,
         cancel_event: threading.Event,
         ignore_cookies: bool,
+        filename_style: FilenameStyle | None = None,
     ) -> DownloadResult:
+        resolved_style = filename_style if filename_style is not None else self.filename_style
         if self._execute_fn is not None:
             return self._execute_fn(
                 plan,
@@ -453,7 +463,7 @@ class DownloadQueueRunner:
                 ffmpeg_available=self.ffmpeg_available,
                 progress_callback=progress_callback,
                 cancel_event=cancel_event,
-                filename_style=self.filename_style,
+                filename_style=resolved_style,
                 filename_template=self.filename_template,
                 ignore_cookies=ignore_cookies,
             )
@@ -463,7 +473,7 @@ class DownloadQueueRunner:
             ffmpeg_available=self.ffmpeg_available,
             progress_callback=progress_callback,
             cancel_event=cancel_event,
-            filename_style=self.filename_style,
+            filename_style=resolved_style,
             filename_template=self.filename_template,
             ignore_cookies=ignore_cookies,
         )

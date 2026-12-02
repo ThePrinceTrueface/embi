@@ -36,6 +36,7 @@ def build_media_request(
     subtitle_languages: list[str] | None = None,
     subtitles_auto: bool | None = None,
     output_filename: str | None = None,
+    filename_style: str | None = None,
     output_dir: str | None = None,
     embed_metadata: bool = False,
     non_interactive: bool = False,
@@ -121,6 +122,9 @@ def build_media_request(
         embed_metadata=embed_metadata,
         output_dir=resolved_dir,
         output_filename=resolved_filename,
+        filename_style=(
+            filename_style if filename_style is not None else config.output.filename_style.value
+        ),
         auto=auto,
         interactive=interactive,
         debug=debug,

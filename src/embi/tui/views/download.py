@@ -27,7 +27,9 @@ from embi.planning.validation import ValidationErrorDetail, validate_media_url
 from embi.tui.choices import (
     AUDIO_FORMAT_OPTIONS,
     AUDIO_QUALITY_OPTIONS,
+    FILENAME_STYLE_OPTIONS,
     LANGUAGE_OPTIONS,
+    SUBTITLE_LANGUAGE_OPTIONS,
     VIDEO_CONTAINER_OPTIONS,
     VIDEO_QUALITY_OPTIONS,
     set_select_value,
@@ -213,10 +215,20 @@ class DownloadView(VerticalScroll):
                     )
                 with Vertical(classes="col"):
                     yield Label("Subtitle languages", classes="field-label")
-                    yield Input(placeholder="fr,en (optional)", id="dl-sub-langs")
+                    yield Select(
+                        SUBTITLE_LANGUAGE_OPTIONS,
+                        value="",
+                        allow_blank=False,
+                        id="dl-sub-langs",
+                    )
                 with Vertical(classes="col-last"):
-                    yield Label("Output filename (-o, optional)", classes="field-label")
-                    yield Input(placeholder="Leave blank for config style", id="dl-output-name")
+                    yield Label("Filename style", classes="field-label")
+                    yield Select(
+                        FILENAME_STYLE_OPTIONS,
+                        value="title",
+                        allow_blank=False,
+                        id="dl-filename-style",
+                    )
 
             with Horizontal(classes="row"):
                 with Horizontal(classes="switch-row"):
@@ -308,11 +320,18 @@ class DownloadView(VerticalScroll):
             cfg.download.fallback_language,
             default="original",
         )
-        sub_default = ",".join(cfg.subtitles.languages) or "none"
-        self.query_one("#dl-sub-langs", Input).placeholder = f"default: {sub_default}"
-        self.query_one(
-            "#dl-output-name", Input
-        ).placeholder = f"default style: {cfg.output.filename_style.value}"
+        set_select_value(
+            self.query_one("#dl-sub-langs", Select),
+            SUBTITLE_LANGUAGE_OPTIONS,
+            ",".join(cfg.subtitles.languages),
+            default="",
+        )
+        set_select_value(
+            self.query_one("#dl-filename-style", Select),
+            FILENAME_STYLE_OPTIONS,
+            cfg.output.filename_style.value,
+            default="title",
+        )
         self.query_one("#dl-thumbnail", Switch).value = cfg.download.thumbnail
         self.query_one("#dl-thumb-mode", Select).value = cfg.download.thumbnail_mode.value
         self.query_one("#dl-subtitles", Switch).value = cfg.subtitles.enabled
@@ -411,9 +430,9 @@ class DownloadView(VerticalScroll):
         lang = str(self.query_one("#dl-lang", Select).value)
         fallback_enabled = self.query_one("#dl-lang-fallback-enabled", Switch).value
         fallback_lang = str(self.query_one("#dl-lang-fallback", Select).value)
-        sub_langs_raw = self.query_one("#dl-sub-langs", Input).value.strip()
-        sub_langs = [p.strip() for p in sub_langs_raw.split(",") if p.strip()] or None
-        out_name = self.query_one("#dl-output-name", Input).value.strip() or None
+        sub_langs_raw = str(self.query_one("#dl-sub-langs", Select).value or "").strip()
+        sub_langs = [p.strip() for p in sub_langs_raw.split(",") if p.strip()]
+        filename_style = str(self.query_one("#dl-filename-style", Select).value)
 
         thumb = self.query_one("#dl-thumbnail", Switch).value
         thumb_mode = ThumbnailMode(str(self.query_one("#dl-thumb-mode", Select).value))
@@ -435,7 +454,7 @@ class DownloadView(VerticalScroll):
             thumbnail_mode=thumb_mode,
             subtitles=subs,
             subtitle_languages=sub_langs,
-            output_filename=out_name,
+            filename_style=filename_style,
             auto=auto,
         )
 

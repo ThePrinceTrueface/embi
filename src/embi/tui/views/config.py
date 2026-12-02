@@ -13,8 +13,10 @@ from embi.tui.choices import (
     AI_PROVIDER_OPTIONS,
     AUDIO_FORMAT_OPTIONS,
     AUDIO_QUALITY_OPTIONS,
+    FILENAME_STYLE_OPTIONS,
     LANGUAGE_OPTIONS,
     SUBTITLE_FORMAT_OPTIONS,
+    SUBTITLE_LANGUAGE_OPTIONS,
     VIDEO_CONTAINER_OPTIONS,
     VIDEO_QUALITY_OPTIONS,
     set_select_value,
@@ -39,14 +41,7 @@ class ConfigView(VerticalScroll):
                 with Vertical(classes="col-last"):
                     yield Label("Filename style", classes="field-label")
                     yield Select(
-                        [
-                            ("title (filename only)", FilenameStyle.TITLE.value),
-                            (
-                                "title_brackets (filename [channel])",
-                                FilenameStyle.TITLE_BRACKETS.value,
-                            ),
-                            ("title_parens (filename (channel))", FilenameStyle.TITLE_PARENS.value),
-                        ],
+                        FILENAME_STYLE_OPTIONS,
                         value=FilenameStyle.TITLE.value,
                         allow_blank=False,
                         id="cfg-filename-style",
@@ -117,7 +112,12 @@ class ConfigView(VerticalScroll):
                     )
                 with Vertical(classes="col-last"):
                     yield Label("Subtitle languages", classes="field-label")
-                    yield Input(placeholder="fr,en", id="cfg-sub-langs")
+                    yield Select(
+                        SUBTITLE_LANGUAGE_OPTIONS,
+                        value="",
+                        allow_blank=False,
+                        id="cfg-sub-langs",
+                    )
 
             with Horizontal(classes="row"):
                 with Horizontal(classes="switch-row"):
@@ -233,7 +233,12 @@ class ConfigView(VerticalScroll):
             self.query_one("#cfg-thumbnail", Switch).value = config.download.thumbnail
             self.query_one("#cfg-thumb-mode", Select).value = config.download.thumbnail_mode.value
             self.query_one("#cfg-subtitles", Switch).value = config.subtitles.enabled
-            self.query_one("#cfg-sub-langs", Input).value = ",".join(config.subtitles.languages)
+            set_select_value(
+                self.query_one("#cfg-sub-langs", Select),
+                SUBTITLE_LANGUAGE_OPTIONS,
+                ",".join(config.subtitles.languages),
+                default="",
+            )
             self.query_one("#cfg-cookies", Input).value = config.download.cookies
             self.query_one("#cfg-max-parallel", Input).value = str(config.download.max_parallel)
             self.query_one("#cfg-ai-enabled", Switch).value = config.ai.enabled
@@ -299,7 +304,7 @@ class ConfigView(VerticalScroll):
             str(self.query_one("#cfg-thumb-mode", Select).value)
         )
         cfg.subtitles.enabled = self.query_one("#cfg-subtitles", Switch).value
-        sub_raw = self.query_one("#cfg-sub-langs", Input).value
+        sub_raw = str(self.query_one("#cfg-sub-langs", Select).value or "")
         cfg.subtitles.languages = [p.strip() for p in sub_raw.split(",") if p.strip()]
         cfg.download.cookies = self.query_one("#cfg-cookies", Input).value.strip()
         max_parallel_raw = self.query_one("#cfg-max-parallel", Input).value.strip() or "3"
