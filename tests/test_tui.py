@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from textual.widgets import DataTable, Input, Select, Static, TabbedContent
+from textual.widgets import DataTable, Input, Select, Static, Tab, TabbedContent
 
 from embi.ai.schemas import AIResponse, ToolCall
 from embi.config.settings import EmbiConfig, FilenameStyle
@@ -219,5 +219,39 @@ def test_tui_config_save_and_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
             table = app.query_one("#doc-table", DataTable)
             assert table.row_count == 1
+
+    asyncio.run(_run())
+
+
+def test_tui_active_tab_label_remains_visible(tmp_path: Path) -> None:
+    """Active tab labels must keep a non-empty content region and readable contrast."""
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+
+    def _assert_active_tab_visible(app: EmbiTuiApp, expected_label: str) -> None:
+        active_tabs = list(app.query("Tab.-active"))
+        assert len(active_tabs) == 1
+        active_tab = active_tabs[0]
+        assert isinstance(active_tab, Tab)
+        assert expected_label in str(active_tab.label)
+        assert active_tab.content_region.height >= 1
+        assert active_tab.content_region.width >= len(expected_label)
+        assert active_tab.styles.color != active_tab.styles.background
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            _assert_active_tab_visible(app, "Download")
+
+            # Click on a tab directly (gives focus to Tabs) and verify label stays visible.
+            await pilot.click("#--content-tab-tab-inspect")
+            await pilot.pause(0.05)
+            _assert_active_tab_visible(app, "Inspect")
+
+            # Switch via key binding back to Download and verify again.
+            await pilot.press("1")
+            await pilot.pause(0.05)
+            _assert_active_tab_visible(app, "Download")
 
     asyncio.run(_run())

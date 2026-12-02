@@ -37,7 +37,16 @@ ContentSwitcher {
 
 Tabs {
     background: #12151b;
-    border-bottom: solid #252b36;
+}
+
+Tabs > Underline > .underline--bar {
+    color: #8b5cf6;
+    background: #252b36;
+}
+
+Tabs:focus > Underline > .underline--bar {
+    color: #8b5cf6;
+    background: #2f3642;
 }
 
 Tab {
@@ -52,8 +61,14 @@ Tab:hover {
 
 Tab.-active {
     color: #e6edf3;
+    background: #1e1830;
     text-style: bold;
-    border-bottom: heavy #8b5cf6;
+}
+
+Tabs:focus .-active {
+    color: #e6edf3;
+    background: #1e1830;
+    text-style: bold;
 }
 
 TabPane {
