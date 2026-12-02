@@ -8,8 +8,8 @@ from rich.table import Table
 from rich.theme import Theme
 
 from embi.diagnostics.doctor import DiagnosticReport
-from embi.media.models import NormalizedMedia
-from embi.planning.models import DownloadPlan, DownloadResult
+from embi.media.models import NormalizedFormat, NormalizedMedia
+from embi.planning.models import DownloadPlan, DownloadResult, MediaMode
 
 StatusKind = Literal["INFO", "CHECK", "READY", "WARNING", "ERROR", "SUCCESS", "CANCELLED"]
 
@@ -101,6 +101,16 @@ def format_size_bytes(num_bytes: int | float | None) -> str:
     return f"{value:.1f} GB"
 
 
+def estimate_format_size_bytes(fmt: NormalizedFormat | None) -> int | None:
+    """Return a source-provided format size; bitrates are too imprecise for size previews."""
+    if fmt is None:
+        return None
+    filesize = getattr(fmt, "filesize_bytes", None)
+    if isinstance(filesize, int) and filesize >= 0:
+        return filesize
+    return None
+
+
 def estimate_plan_size_bytes(media: NormalizedMedia, plan: DownloadPlan) -> int | None:
     """Estimate total size in bytes from the selected format IDs in NormalizedMedia."""
     selected_ids = {
@@ -108,12 +118,47 @@ def estimate_plan_size_bytes(media: NormalizedMedia, plan: DownloadPlan) -> int 
     }
     if not selected_ids:
         return None
-    sizes = [
-        fmt.filesize_bytes
-        for fmt in media.formats
-        if fmt.format_id in selected_ids and fmt.filesize_bytes is not None
-    ]
+    formats_by_id = {fmt.format_id: fmt for fmt in media.formats}
+    sizes = [estimate_format_size_bytes(formats_by_id.get(fmt_id)) for fmt_id in selected_ids]
+    sizes = [size for size in sizes if size is not None]
     return sum(sizes) if sizes else None
+
+
+def format_plan_size_preview(media: NormalizedMedia, plan: DownloadPlan) -> str:
+    """Format a compact video/audio/total size preview for a download plan."""
+    formats_by_id = {fmt.format_id: fmt for fmt in media.formats}
+
+    if plan.media_type == MediaMode.AUDIO:
+        audio = formats_by_id.get(plan.audio_format_id) if plan.audio_format_id else None
+        audio_size = estimate_format_size_bytes(audio)
+        if audio_size is None:
+            return "Audio: Unknown · Total: Unknown"
+        prefix = "≈" if audio.filesize_is_approximate else ""
+        formatted = f"{prefix}{format_size_bytes(audio_size)}"
+        return f"Audio: {formatted} · Total: {formatted}"
+
+    video = formats_by_id.get(plan.video_format_id) if plan.video_format_id else None
+    video_size = estimate_format_size_bytes(video)
+
+    if plan.audio_format_id is None:
+        if video_size is None:
+            return "Muxée: Unknown"
+        prefix = "≈" if video.filesize_is_approximate else ""
+        return f"Muxée: {prefix}{format_size_bytes(video_size)}"
+
+    audio = formats_by_id.get(plan.audio_format_id)
+    audio_size = estimate_format_size_bytes(audio)
+    video_prefix = "≈" if video is not None and video.filesize_is_approximate else ""
+    audio_prefix = "≈" if audio is not None and audio.filesize_is_approximate else ""
+    video_text = f"{video_prefix}{format_size_bytes(video_size)}"
+    audio_text = f"{audio_prefix}{format_size_bytes(audio_size)}"
+
+    if video_size is not None and audio_size is not None:
+        total = format_size_bytes(video_size + audio_size)
+        if video_prefix or audio_prefix:
+            total = f"≈{total}"
+        return f"Vidéo: {video_text} · Audio: {audio_text} · Total: {total}"
+    return f"Vidéo: {video_text} · Audio: {audio_text} · Total: Unknown"
 
 
 def format_download_media_summary(

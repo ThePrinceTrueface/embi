@@ -11,7 +11,7 @@ from textual.message import Message
 from textual.widgets import Button, Input, Label, ProgressBar, Select, Static, Switch
 
 from embi.cli.arguments import build_media_request
-from embi.cli.presentation import format_download_media_summary
+from embi.cli.presentation import format_download_media_summary, format_plan_size_preview
 from embi.execution.process import validate_binary
 from embi.execution.queue_runner import (
     DownloadQueueRunner,
@@ -51,6 +51,10 @@ def _prefs_summary(item: QueueItem) -> str:
     return f"{req.mode.value} · {quality} · {fmt} · lang={lang} · thumb={thumb}"
 
 
+def _size_summary(item: QueueItem) -> str:
+    return format_plan_size_preview(item.media, item.plan)
+
+
 class QueueItemAction(Message):
     """User action emitted from a queue item card."""
 
@@ -70,6 +74,7 @@ class QueueItemCard(Vertical):
         self._rendered_status = item.status
         self._rendered_error = item.error or ""
         self._rendered_prefs = _prefs_summary(item)
+        self._rendered_size = _size_summary(item)
 
     def compose(self) -> ComposeResult:
         item = self._item
@@ -78,6 +83,7 @@ class QueueItemCard(Vertical):
             yield Static(title, classes="queue-card-title")
             yield Static(item.status.value.upper(), classes="queue-status-badge")
         yield Static(_prefs_summary(item), classes="queue-card-prefs")
+        yield Static(_size_summary(item), classes="queue-card-size")
         yield ProgressBar(
             total=100,
             show_eta=False,
@@ -107,11 +113,13 @@ class QueueItemCard(Vertical):
     def update_item(self, item: QueueItem) -> bool:
         """Update progress in-place when structure/status is unchanged; return False to rebuild."""
         prefs = _prefs_summary(item)
+        size = _size_summary(item)
         error = item.error or ""
         if (
             item.status != self._rendered_status
             or error != self._rendered_error
             or prefs != self._rendered_prefs
+            or size != self._rendered_size
         ):
             return False
         self._item = item

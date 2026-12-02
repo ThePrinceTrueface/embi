@@ -17,16 +17,30 @@ def _parse_height(resolution: str | None) -> int | None:
 
 
 def _rank_video_candidates(
-    candidates: list[NormalizedFormat], container: str | None
+    candidates: list[NormalizedFormat],
+    container: str | None,
+    audio_target_kbps: float | None = None,
 ) -> list[NormalizedFormat]:
-    if container:
-        exact_container = [fmt for fmt in candidates if fmt.container == container]
-        if exact_container:
-            candidates = exact_container
+    def _rank(fmt: NormalizedFormat) -> tuple[bool, bool, bool, float, int, float]:
+        abr = fmt.abr_kbps
+        audio_unknown = fmt.has_audio and abr is None
+        if fmt.has_audio and abr is not None:
+            audio_rank = abs(abr - audio_target_kbps) if audio_target_kbps is not None else -abr
+        else:
+            audio_rank = 0.0
+        container_mismatch = bool(container and fmt.container and fmt.container != container)
+        return (
+            fmt.has_audio,
+            audio_unknown,
+            container_mismatch,
+            audio_rank,
+            -(fmt.height or 0),
+            -(fmt.tbr_kbps or 0.0),
+        )
+
     return sorted(
         candidates,
-        key=lambda f: (f.has_audio, f.height or 0, f.tbr_kbps or 0.0),
-        reverse=True,
+        key=_rank,
     )
 
 
@@ -45,6 +59,8 @@ def resolve_video_with_fallback(
     requested_resolution: str | None,
     container: str | None,
     policy: ResolutionConfig,
+    *,
+    audio_target_kbps: float | None = None,
 ) -> VideoResolutionOutcome:
     """Resolve a video format according to exact match and configured fallback policy."""
     video_formats = [fmt for fmt in media.formats if fmt.has_video]
@@ -56,12 +72,12 @@ def resolve_video_with_fallback(
         )
 
     if not requested_resolution or requested_resolution == "best-compatible":
-        ranked = _rank_video_candidates(video_formats, container)
+        ranked = _rank_video_candidates(video_formats, container, audio_target_kbps)
         return VideoResolutionOutcome(format=ranked[0], level=ResolutionLevel.EXACT_MATCH)
 
     exact = [fmt for fmt in video_formats if fmt.resolution == requested_resolution]
     if exact:
-        ranked = _rank_video_candidates(exact, container)
+        ranked = _rank_video_candidates(exact, container, audio_target_kbps)
         return VideoResolutionOutcome(format=ranked[0], level=ResolutionLevel.EXACT_MATCH)
 
     target_height = _parse_height(requested_resolution)
@@ -79,7 +95,9 @@ def resolve_video_with_fallback(
         # Highest available resolution below target
         max_lower_height = max(fmt.height for fmt in lower if fmt.height is not None)
         best_lower = _rank_video_candidates(
-            [fmt for fmt in lower if fmt.height == max_lower_height], container
+            [fmt for fmt in lower if fmt.height == max_lower_height],
+            container,
+            audio_target_kbps,
         )[0]
         return VideoResolutionOutcome(
             format=best_lower,
@@ -93,7 +111,9 @@ def resolve_video_with_fallback(
     if (policy.strategy == "closest-higher" or not lower) and policy.allow_higher and higher:
         min_higher_height = min(fmt.height for fmt in higher if fmt.height is not None)
         best_higher = _rank_video_candidates(
-            [fmt for fmt in higher if fmt.height == min_higher_height], container
+            [fmt for fmt in higher if fmt.height == min_higher_height],
+            container,
+            audio_target_kbps,
         )[0]
         level = (
             ResolutionLevel.MATERIAL_COMPROMISE

@@ -104,6 +104,8 @@ def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
                 cards = list(app.query(".queue-card"))
                 assert len(cards) == 1
                 assert len(list(app.query(".card-settings"))) == 1
+                size_preview = str(app.query_one(".queue-card-size", Static).render())
+                assert "Muxée: 10.0 MB" in size_preview
 
                 # Open Settings on PENDING item: modal should show video title, not URL,
                 # and expose separate audio_quality field.

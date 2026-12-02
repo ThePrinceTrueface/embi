@@ -45,9 +45,11 @@ def _normalize_format(raw: dict[str, Any]) -> NormalizedFormat | None:
     has_audio = acodec is not None
 
     filesize = raw.get("filesize")
+    filesize_is_approximate = False
     if not isinstance(filesize, int):
         approx = raw.get("filesize_approx")
         filesize = approx if isinstance(approx, int) else None
+        filesize_is_approximate = filesize is not None
 
     fps_raw = raw.get("fps")
     fps = float(fps_raw) if isinstance(fps_raw, (int, float)) else None
@@ -67,6 +69,7 @@ def _normalize_format(raw: dict[str, Any]) -> NormalizedFormat | None:
         has_video=has_video,
         has_audio=has_audio,
         filesize_bytes=filesize,
+        filesize_is_approximate=filesize_is_approximate,
         tbr_kbps=tbr,
     )
 
