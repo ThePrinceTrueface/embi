@@ -142,6 +142,56 @@ def _select_audio_format(
     return audio_formats[0], None, fallback_deviation
 
 
+def _filter_compatible_video_media(
+    media: NormalizedMedia,
+    requested_language: str | None,
+) -> tuple[NormalizedMedia, str | None]:
+    """Keep video-only formats and muxed formats compatible with the requested audio language."""
+    video_formats = [fmt for fmt in media.formats if fmt.has_video]
+    if not video_formats or not media.audio_tracks:
+        return media, None
+
+    prefer_original = not requested_language or requested_language == "original"
+    if prefer_original:
+        if all(track.language is None for track in media.audio_tracks):
+            return media, None
+        verified_original_ids = {
+            fid for track in media.audio_tracks for fid in track.original_format_ids
+        }
+        compatible = [
+            fmt
+            for fmt in video_formats
+            if not fmt.has_audio or fmt.format_id in verified_original_ids
+        ]
+        if not compatible:
+            return (
+                media,
+                "Original audio track could not be verified for muxed video format(s).",
+            )
+    else:
+        assert requested_language is not None
+        track_langs = [track.language for track in media.audio_tracks if track.language]
+        matched_langs = set(resolve_matching_languages(requested_language, track_langs))
+        matching_ids = {
+            fid
+            for track in media.audio_tracks
+            if track.language in matched_langs
+            for fid in track.format_ids
+        }
+        compatible = [
+            fmt for fmt in video_formats if not fmt.has_audio or fmt.format_id in matching_ids
+        ]
+        if not compatible:
+            return (
+                media,
+                f"No video format can be paired with requested audio language "
+                f"'{requested_language}'.",
+            )
+
+    audio_only_formats = [fmt for fmt in media.formats if not fmt.has_video]
+    return media.model_copy(update={"formats": [*compatible, *audio_only_formats]}), None
+
+
 def resolve_plan(
     request: MediaRequest,
     media: NormalizedMedia,
@@ -172,8 +222,24 @@ def resolve_plan(
     )
 
     if request.mode == MediaMode.VIDEO:
+        target_kbps = _parse_audio_bitrate_kbps(effective_audio_quality)
+        video_media, compat_reason = _filter_compatible_video_media(media, request.audio_language)
+        if compat_reason is not None:
+            return DownloadPlan(
+                status=PlanStatus.INFEASIBLE,
+                url=media.url,
+                media_type=request.mode,
+                output_dir=request.output_dir,
+                output_filename=request.output_filename,
+                resolution_level=ResolutionLevel.IMPOSSIBLE,
+                reason=compat_reason,
+            )
         video_outcome = resolve_video_with_fallback(
-            media, request.resolution, request.container, cfg.resolution
+            video_media,
+            request.resolution,
+            request.container,
+            cfg.resolution,
+            audio_target_kbps=target_kbps,
         )
         if video_outcome.level == ResolutionLevel.IMPOSSIBLE or video_outcome.format is None:
             return DownloadPlan(
@@ -190,9 +256,15 @@ def resolve_plan(
         deviations.extend(video_outcome.deviations)
         actions.append("download_video")
 
-        if not video_fmt.has_audio or (
-            request.audio_language and request.audio_language != "original"
-        ):
+        if video_fmt.has_audio:
+            if video_fmt.abr_kbps is None and (
+                (request.audio_language and request.audio_language != "original")
+                or any(track.original_format_ids for track in media.audio_tracks)
+            ):
+                warnings.append(
+                    f"Audio bitrate is unknown for muxed format '{video_fmt.format_id}'."
+                )
+        else:
             audio_fmt, audio_err, fb_dev = _select_audio_format(
                 media,
                 request.audio_language,

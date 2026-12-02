@@ -57,6 +57,9 @@ def _normalize_format(raw: dict[str, Any]) -> NormalizedFormat | None:
     tbr_raw = raw.get("tbr")
     tbr = float(tbr_raw) if isinstance(tbr_raw, (int, float)) else None
 
+    abr_raw = raw.get("abr")
+    abr = float(abr_raw) if isinstance(abr_raw, (int, float)) else None
+
     return NormalizedFormat(
         format_id=format_id,
         container=_clean_str(raw.get("ext")),
@@ -71,6 +74,7 @@ def _normalize_format(raw: dict[str, Any]) -> NormalizedFormat | None:
         filesize_bytes=filesize,
         filesize_is_approximate=filesize_is_approximate,
         tbr_kbps=tbr,
+        abr_kbps=abr,
     )
 
 

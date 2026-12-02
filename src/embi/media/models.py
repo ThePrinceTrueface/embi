@@ -29,6 +29,7 @@ class NormalizedFormat(BaseModel):
     filesize_bytes: int | None = None
     filesize_is_approximate: bool = False
     tbr_kbps: float | None = None
+    abr_kbps: float | None = None
 
 
 class NormalizedAudioTrack(BaseModel):
@@ -38,6 +39,7 @@ class NormalizedAudioTrack(BaseModel):
     codec: str | None = None
     is_original: bool = False
     format_ids: list[str] = Field(default_factory=list)
+    original_format_ids: list[str] = Field(default_factory=list)
 
 
 class NormalizedSubtitles(BaseModel):
