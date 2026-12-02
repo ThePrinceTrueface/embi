@@ -1,7 +1,7 @@
 [project]
 name = "embi"
 version = "0.2.0"
-description = "Intelligent media acquisition CLI and media-processing orchestrator."
+description = "Embi — Intelligent YouTube & media scraper CLI and TUI with multi-language audio, subtitle, and thumbnail support."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -17,12 +17,13 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pyinstaller>=6.22.3",
     "pytest>=8.3.0",
     "ruff>=0.9.0",
 ]
 
 [project.scripts]
-embi = "embi.main:app"
+embi = "embi.main:main"
 
 [build-system]
 requires = ["hatchling"]
