@@ -65,6 +65,7 @@ On Windows, `embi setup` automatically searches both `PATH` and common installat
 | **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `openrouter`, `ollama`, `custom`) |
 | **AI** | `--ai-model TEXT` | Model identifier (auto-suggested per provider) |
 | **AI** | `--ai-base-url URL` | Custom OpenAI-compatible base URL |
+| **AI** | `--ai-api-key TEXT` | AI API key stored securely in the OS keyring |
 
 #### Setup examples
 

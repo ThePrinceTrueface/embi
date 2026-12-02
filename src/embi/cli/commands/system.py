@@ -15,6 +15,7 @@ from embi.cli.presentation import (
     render_success,
 )
 from embi.config.manager import ConfigError, ConfigManager
+from embi.config.secrets import SecretStorageError, set_api_key
 from embi.config.settings import EmbiConfig, FilenameStyle
 from embi.diagnostics.doctor import run_diagnostics
 from embi.execution.process import resolve_binary_path, validate_binary
@@ -261,19 +262,21 @@ def _configure_ai(
     ai_provider: str | None,
     ai_model: str | None,
     ai_base_url: str | None,
+    ai_api_key: str | None,
     non_interactive: bool,
 ) -> None:
-    """Configure AI assistant provider, model, endpoint, and verify API key env var."""
+    """Configure AI assistant provider, model, endpoint, and API key in OS keyring."""
     enabled = ai_enabled if ai_enabled is not None else config.ai.enabled
     provider = ai_provider if ai_provider is not None else config.ai.provider
     model = ai_model if ai_model is not None else config.ai.model
     base_url = ai_base_url if ai_base_url is not None else config.ai.base_url
+    api_key_value = ai_api_key
 
     if not non_interactive:
         if ai_enabled is None:
             enabled = typer.confirm(
                 "Enable AI natural-language planning ('embi ask')?",
-                default=enabled or bool(ai_provider or ai_model),
+                default=enabled or bool(ai_provider or ai_model or ai_api_key),
             )
         if enabled:
             if ai_provider is None:
@@ -300,7 +303,14 @@ def _configure_ai(
                     default=base_url or default_url,
                     show_default=bool(base_url or default_url),
                 )
-    elif (ai_provider or ai_model or ai_base_url) and ai_enabled is None:
+            if api_key_value is None and (provider.strip().lower() or "gemini") != "ollama":
+                api_key_value = typer.prompt(
+                    "AI API key (stored in OS keyring, leave blank to keep/skip)",
+                    default="",
+                    hide_input=True,
+                    show_default=False,
+                )
+    elif (ai_provider or ai_model or ai_base_url or ai_api_key) and ai_enabled is None:
         enabled = True
 
     if enabled:
@@ -317,6 +327,13 @@ def _configure_ai(
         config.ai.model = model.strip() or default_model
         config.ai.base_url = base_url.strip() or default_url
 
+        if api_key_value and api_key_value.strip():
+            try:
+                set_api_key(clean_provider, api_key_value.strip())
+            except SecretStorageError as exc:
+                render_error("Failed to store AI API key in OS keyring.", str(exc))
+                raise typer.Exit(code=1) from exc
+
         has_key, env_names = check_provider_api_key(clean_provider)
         if has_key:
             render_status(
@@ -327,7 +344,7 @@ def _configure_ai(
             render_status(
                 "WARNING",
                 f"AI configured ({config.ai.provider}/{config.ai.model}), but no API key "
-                f"environment variable is set ({', '.join(env_names)}).",
+                f"is stored in OS keyring or env ({', '.join(env_names)}).",
             )
     else:
         config.ai.enabled = False
@@ -421,6 +438,9 @@ def setup_command(
     ai_base_url: str | None = typer.Option(
         None, "--ai-base-url", help="Custom OpenAI-compatible base URL."
     ),
+    ai_api_key: str | None = typer.Option(
+        None, "--ai-api-key", help="AI API key stored securely in the OS keyring."
+    ),
     only: Annotated[
         list[SetupSection] | None,
         typer.Option("--only", help="Configure only specific section(s): tools, download, ai."),
@@ -487,6 +507,7 @@ def setup_command(
             ai_provider=ai_provider,
             ai_model=ai_model,
             ai_base_url=ai_base_url,
+            ai_api_key=ai_api_key,
             non_interactive=non_interactive,
         )
 

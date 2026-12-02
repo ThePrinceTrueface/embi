@@ -697,3 +697,49 @@ def test_cli_setup_persists_cookies_and_ignore_cookies_bypasses(
         assert dl_ignored.exit_code == 0
         for call in ydl_cls.call_args_list[-2:]:
             assert "cookiefile" not in call.args[0]
+
+
+def test_cli_setup_ai_api_key_flag_and_interactive_prompt_use_keyring(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    monkeypatch.delenv("EMBI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+    store: dict[str, str] = {}
+    monkeypatch.setattr(
+        "embi.cli.commands.system.set_api_key",
+        lambda provider, key: store.__setitem__(provider.strip().lower(), key),
+    )
+    monkeypatch.setattr(
+        "embi.ai.provider.get_api_key",
+        lambda provider: store.get(provider.strip().lower()),
+    )
+
+    res_flag = runner.invoke(
+        app,
+        [
+            "setup",
+            "--only",
+            "ai",
+            "--ai-provider",
+            "gemini",
+            "--ai-api-key",
+            "flag-secret",
+            "--non-interactive",
+        ],
+    )
+    assert res_flag.exit_code == 0
+    assert store.get("gemini") == "flag-secret"
+    assert "flag-secret" not in cfg_path.read_text(encoding="utf-8")
+
+    res_prompt = runner.invoke(
+        app,
+        ["setup", "--only", "ai"],
+        input="y\ngemini\ngemini-2.5-flash\n\nprompt-secret\n",
+    )
+    assert res_prompt.exit_code == 0
+    assert store.get("gemini") == "prompt-secret"
+    assert "prompt-secret" not in cfg_path.read_text(encoding="utf-8")
