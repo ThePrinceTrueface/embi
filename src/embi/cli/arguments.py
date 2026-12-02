@@ -26,6 +26,7 @@ def build_media_request(
     thumbnail: bool | None = None,
     thumbnail_mode: ThumbnailMode | None = None,
     quality: str | None = None,
+    audio_quality: str | None = None,
     subtitles: bool | None = None,
     subtitle_format: str | None = None,
     audio_only: bool = False,
@@ -38,6 +39,7 @@ def build_media_request(
     non_interactive: bool = False,
     auto: bool = False,
     debug: bool = False,
+    ignore_cookies: bool = False,
 ) -> MediaRequest:
     """Merge CLI flags with configuration defaults and validate inputs."""
     if audio_only and video_only:
@@ -86,6 +88,9 @@ def build_media_request(
         url=validated_url,
         mode=mode,
         resolution=quality if quality is not None else config.download.quality,
+        audio_quality=(
+            audio_quality if audio_quality is not None else config.download.audio_quality
+        ),
         audio_language=(
             audio_language if audio_language is not None else config.download.audio_language
         ),
@@ -107,4 +112,5 @@ def build_media_request(
         auto=auto,
         interactive=interactive,
         debug=debug,
+        ignore_cookies=ignore_cookies,
     )

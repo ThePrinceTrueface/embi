@@ -1,5 +1,7 @@
 """Four-level deterministic preference resolver."""
 
+import re
+
 from embi.config.settings import EmbiConfig
 from embi.media.models import AvailabilityState, NormalizedFormat, NormalizedMedia
 from embi.planning.fallback import resolve_subtitles_with_fallback, resolve_video_with_fallback
@@ -25,8 +27,24 @@ def _worst_level(a: ResolutionLevel, b: ResolutionLevel) -> ResolutionLevel:
     return a if _LEVEL_RANK[a] >= _LEVEL_RANK[b] else b
 
 
+def _parse_audio_bitrate_kbps(audio_quality: str | None) -> float | None:
+    """Parse target audio bitrate in kbps; return None for 'best'."""
+    if not audio_quality:
+        return 192.0
+    normalized = audio_quality.strip().lower()
+    if normalized in {"best", "max", "highest"}:
+        return None
+    match = re.search(r"(\d+(?:\.\d+)?)", normalized)
+    if match:
+        return float(match.group(1))
+    return 192.0
+
+
 def _select_audio_format(
-    media: NormalizedMedia, requested_language: str | None
+    media: NormalizedMedia,
+    requested_language: str | None,
+    *,
+    audio_quality: str | None = None,
 ) -> tuple[NormalizedFormat | None, str | None]:
     audio_formats = [fmt for fmt in media.formats if fmt.has_audio]
     if not audio_formats:
@@ -60,16 +78,30 @@ def _select_audio_format(
     original_ids = {
         fid for track in media.audio_tracks if track.is_original for fid in track.format_ids
     }
-    audio_formats.sort(
-        key=lambda f: (
-            f.format_id in original_ids
-            if not requested_language or requested_language == "original"
-            else False,
-            not f.has_video,
-            f.tbr_kbps or 0.0,
-        ),
-        reverse=True,
-    )
+    prefer_original = not requested_language or requested_language == "original"
+    target_kbps = _parse_audio_bitrate_kbps(audio_quality)
+
+    if target_kbps is None:
+        audio_formats.sort(
+            key=lambda f: (
+                f.format_id in original_ids if prefer_original else False,
+                not f.has_video,
+                f.tbr_kbps or 0.0,
+            ),
+            reverse=True,
+        )
+        return audio_formats[0], None
+
+    def _bitrate_rank(fmt: NormalizedFormat) -> tuple[bool, bool, int, float, float, float]:
+        is_orig = fmt.format_id in original_ids if prefer_original else False
+        tbr = fmt.tbr_kbps
+        if tbr is None or tbr <= 0:
+            return (not is_orig, fmt.has_video, 1, 0.0, 0.0, 0.0)
+        primary_dist = abs(tbr - target_kbps)
+        dist = min(primary_dist, abs(tbr - 182.0)) if target_kbps == 192.0 else primary_dist
+        return (not is_orig, fmt.has_video, 0, dist, primary_dist, -tbr)
+
+    audio_formats.sort(key=_bitrate_rank)
     return audio_formats[0], None
 
 
@@ -88,6 +120,9 @@ def resolve_plan(
     video_fmt: NormalizedFormat | None = None
     audio_fmt: NormalizedFormat | None = None
     resolved_audio_format: str | None = None
+    effective_audio_quality = (
+        request.audio_quality or cfg.download.audio_quality
+    ).strip() or "192kbps"
 
     if request.mode == MediaMode.VIDEO:
         video_outcome = resolve_video_with_fallback(
@@ -111,7 +146,9 @@ def resolve_plan(
         if not video_fmt.has_audio or (
             request.audio_language and request.audio_language != "original"
         ):
-            audio_fmt, audio_err = _select_audio_format(media, request.audio_language)
+            audio_fmt, audio_err = _select_audio_format(
+                media, request.audio_language, audio_quality=effective_audio_quality
+            )
             if audio_err is not None:
                 return DownloadPlan(
                     status=PlanStatus.INFEASIBLE,
@@ -125,7 +162,9 @@ def resolve_plan(
             if audio_fmt is not None and audio_fmt.format_id != video_fmt.format_id:
                 actions.append("download_audio")
     else:
-        audio_fmt, audio_err = _select_audio_format(media, request.audio_language)
+        audio_fmt, audio_err = _select_audio_format(
+            media, request.audio_language, audio_quality=effective_audio_quality
+        )
         if audio_err is not None or audio_fmt is None:
             return DownloadPlan(
                 status=PlanStatus.INFEASIBLE,
@@ -214,6 +253,7 @@ def resolve_plan(
         audio_format_id=audio_fmt.format_id if audio_fmt else None,
         container=request.container,
         audio_format=resolved_audio_format,
+        audio_quality=effective_audio_quality,
         subtitle_languages=sub_outcome.languages,
         subtitle_format=request.subtitles.format if sub_outcome.languages else None,
         include_auto_subtitles=sub_outcome.include_auto,

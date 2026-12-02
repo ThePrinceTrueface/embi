@@ -1,8 +1,8 @@
-# Embi AI
+# Embi
 
-Intelligent media acquisition CLI and media-processing orchestrator.
+**Embi** (by Ebinasoft) is an intelligent YouTube & media scraper CLI and TUI built for extracting videos and media assets with precision.
 
-Embi AI combines a deterministic `yt-dlp` + `FFmpeg`/`FFprobe` execution core with an optional, provider-independent AI planning assistant (`Gemini`, `OpenAI`, `Ollama`, or any OpenAI-compatible endpoint).
+Designed primarily around YouTube scraping and downloading, Embi lets you download videos, audio-only streams, subtitles, and thumbnails—including **multi-language audio track selection** for dubbed/localized YouTube videos—through a deterministic `yt-dlp` + `FFmpeg`/`FFprobe` execution core, optionally assisted by an AI planning layer (`Gemini`, `OpenAI`, `Ollama`, or any OpenAI-compatible endpoint).
 
 ## Prerequisites
 
@@ -57,6 +57,8 @@ On Windows, `embi setup` automatically searches both `PATH` and common installat
 | **Download** | `--thumbnail-mode embed\|sidecar\|both` | Embed in media (default), save next to media, or both |
 | **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |
 | **Download** | `-sl`, `--subtitle-language TEXT` | Default subtitle language(s) (repeatable) |
+| **Download** | `--cookies TEXT` | Optional `yt-dlp` cookies (`cookies.txt` path or `Cookie` header) |
+| **Download** | `-j`, `--max-parallel INT` | Max parallel TUI downloads (`1`–`5`, default `3`) |
 | **AI** | `--ai / --no-ai` | Enable or disable `embi ask` |
 | **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `openrouter`, `ollama`, `custom`) |
 | **AI** | `--ai-model TEXT` | Model identifier (auto-suggested per provider) |
@@ -97,6 +99,8 @@ Automatic mode (applies configured fallback policies without interactive prompts
 ```powershell
 uv run embi download "https://youtube.com/watch?v=xxxx" -q 720p --auto
 ```
+
+If `[download] cookies` is configured in `config.toml` (via `embi setup --cookies ...` or `embi config edit`), `embi` attaches it to every `yt-dlp` request. Pass `--ignore-cookies` to `download`, `audio`, `inspect`, `ask`, or `chat` to perform a request without cookies.
 
 ### Dedicated audio acquisition (`audio`)
 
@@ -170,6 +174,8 @@ Default output filenames can be configured via `output.filename_style` (or `embi
 - `title` (default): `<title>.<ext>`
 - `title_brackets`: `<title> [<channel>].<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
 - `title_parens`: `<title> (<channel>).<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
+
+Audio quality can be configured independently from video resolution via `download.audio_quality` (or `embi setup --only download --audio-quality <value>`, default `192kbps`, preferring streams closest to `192kbps` with `182kbps` fallback).
 
 ## Testing & Packaging
 

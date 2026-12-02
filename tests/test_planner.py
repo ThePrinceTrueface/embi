@@ -133,3 +133,44 @@ def test_validate_plan_requires_ffmpeg_when_merging_streams() -> None:
     plan = build_download_plan(request, media)
     with pytest.raises(ValidationErrorDetail, match="FFmpeg is required"):
         validate_plan(plan, media, ffmpeg_available=False)
+
+
+def test_audio_quality_defaults_to_192kbps_with_182kbps_fallback() -> None:
+    media_with_192 = NormalizedMedia(
+        id="aud1",
+        title="Audio Test",
+        url="https://youtube.com/watch?v=aud1",
+        formats=[
+            NormalizedFormat(format_id="a128", container="m4a", has_audio=True, tbr_kbps=128.0),
+            NormalizedFormat(format_id="a192", container="m4a", has_audio=True, tbr_kbps=192.0),
+            NormalizedFormat(format_id="a320", container="m4a", has_audio=True, tbr_kbps=320.0),
+        ],
+    )
+    plan = build_download_plan(
+        MediaRequest(url=media_with_192.url, mode=MediaMode.AUDIO),
+        media_with_192,
+    )
+    assert plan.audio_format_id == "a192"
+    assert plan.audio_quality == "192kbps"
+
+    media_fallback_182 = NormalizedMedia(
+        id="aud2",
+        title="Audio Fallback",
+        url="https://youtube.com/watch?v=aud2",
+        formats=[
+            NormalizedFormat(format_id="a128", container="m4a", has_audio=True, tbr_kbps=128.0),
+            NormalizedFormat(format_id="a182", container="m4a", has_audio=True, tbr_kbps=182.0),
+            NormalizedFormat(format_id="a256", container="m4a", has_audio=True, tbr_kbps=256.0),
+        ],
+    )
+    plan_fb = build_download_plan(
+        MediaRequest(url=media_fallback_182.url, mode=MediaMode.AUDIO),
+        media_fallback_182,
+    )
+    assert plan_fb.audio_format_id == "a182"
+
+    plan_best = build_download_plan(
+        MediaRequest(url=media_with_192.url, mode=MediaMode.AUDIO, audio_quality="best"),
+        media_with_192,
+    )
+    assert plan_best.audio_format_id == "a320"

@@ -56,14 +56,35 @@ def _to_ytdlp_template(template: str) -> str:
     )
 
 
+def _apply_cookies(options: dict[str, Any], cookies: str | None) -> None:
+    """Attach a cookies file path or raw Cookie header string to yt-dlp options."""
+    if not cookies or not cookies.strip():
+        return
+    cleaned = cookies.strip()
+    expanded = Path(cleaned).expanduser()
+    if expanded.is_file() or ("=" not in cleaned and ";" not in cleaned):
+        options["cookiefile"] = str(expanded) if expanded.is_file() else cleaned
+    else:
+        headers = dict(options.get("http_headers") or {})
+        headers["Cookie"] = cleaned
+        options["http_headers"] = headers
+
+
 class YtDlpAdapter:
     """Thin, structured wrapper around yt-dlp's Python API."""
 
-    def __init__(self, *, quiet: bool = True, no_warnings: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        quiet: bool = True,
+        no_warnings: bool = True,
+        cookies: str | None = None,
+    ) -> None:
         self.quiet = quiet
         self.no_warnings = no_warnings
+        self.cookies = cookies
 
-    def inspect(self, url: str) -> dict[str, Any]:
+    def inspect(self, url: str, *, ignore_cookies: bool = False) -> dict[str, Any]:
         """Inspect a media URL without downloading any media files."""
         options: dict[str, Any] = {
             "quiet": self.quiet,
@@ -72,6 +93,8 @@ class YtDlpAdapter:
             "noplaylist": True,
             "extract_flat": False,
         }
+        if not ignore_cookies:
+            _apply_cookies(options, self.cookies)
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
                 info = ydl.extract_info(url, download=False)
@@ -92,6 +115,7 @@ class YtDlpAdapter:
         cancel_event: threading.Event | None = None,
         filename_style: FilenameStyle = FilenameStyle.TITLE,
         filename_template: str = "{title}",
+        ignore_cookies: bool = False,
     ) -> DownloadResult:
         """Execute a validated DownloadPlan using yt-dlp's Python API."""
         output_dir = Path(plan.output_dir)
@@ -126,6 +150,8 @@ class YtDlpAdapter:
             "writeautomaticsub": plan.include_auto_subtitles,
             "progress_hooks": [_progress_hook],
         }
+        if not ignore_cookies:
+            _apply_cookies(options, self.cookies)
         if plan.container and plan.media_type == MediaMode.VIDEO:
             options["merge_output_format"] = plan.container
         if plan.subtitle_languages:
@@ -135,11 +161,20 @@ class YtDlpAdapter:
 
         postprocessors: list[dict[str, Any]] = []
         if plan.media_type == MediaMode.AUDIO and plan.audio_format and plan.audio_format != "best":
+            pref_quality = "0"
+            if plan.audio_quality and plan.audio_quality.strip().lower() not in {
+                "best",
+                "max",
+                "highest",
+            }:
+                digits = "".join(ch for ch in plan.audio_quality if ch.isdigit())
+                if digits:
+                    pref_quality = digits
             postprocessors.append(
                 {
                     "key": "FFmpegExtractAudio",
                     "preferredcodec": plan.audio_format,
-                    "preferredquality": "0",
+                    "preferredquality": pref_quality,
                 }
             )
         if plan.thumbnail and plan.thumbnail_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}:

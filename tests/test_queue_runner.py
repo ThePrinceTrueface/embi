@@ -1,0 +1,350 @@
+"""Unit tests for DownloadQueueRunner."""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from embi.execution.queue_runner import (
+    DownloadQueueRunner,
+    QueueError,
+    QueueItemStatus,
+    delete_item_artifacts,
+)
+from embi.media.models import NormalizedFormat, NormalizedMedia
+from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, MediaRequest, PlanStatus
+
+
+def _media(url: str = "https://youtube.com/watch?v=vid1") -> NormalizedMedia:
+    return NormalizedMedia(
+        id="vid1",
+        title="Sample Video",
+        url=url,
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                has_video=True,
+                has_audio=True,
+            )
+        ],
+    )
+
+
+def _request(url: str = "https://youtube.com/watch?v=vid1") -> MediaRequest:
+    return MediaRequest(url=url, resolution="720p", auto=True)
+
+
+def _plan(
+    url: str = "https://youtube.com/watch?v=vid1", output_dir: str = "./downloads"
+) -> DownloadPlan:
+    return DownloadPlan(
+        status=PlanStatus.READY,
+        url=url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="22",
+        container="mp4",
+        output_dir=output_dir,
+        actions=["download_video"],
+    )
+
+
+def _add(runner: DownloadQueueRunner, url: str) -> str:
+    item = runner.add(request=_request(url), media=_media(url), plan=_plan(url))
+    return item.id
+
+
+def test_rejects_duplicate_urls() -> None:
+    runner = DownloadQueueRunner(
+        max_parallel=2, execute_fn=lambda *a, **k: DownloadResult(success=True)
+    )
+    _add(runner, "https://youtube.com/watch?v=a")
+    with pytest.raises(QueueError, match="already in queue"):
+        _add(runner, "https://youtube.com/watch?v=a")
+    runner.shutdown(wait=False)
+
+
+def test_max_parallel_bounds_and_fifo(tmp_path: Path) -> None:
+    started: list[str] = []
+    release = threading.Event()
+    lock = threading.Lock()
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        with lock:
+            started.append(plan.url)
+        release.wait(timeout=2)
+        cancel_event = kwargs.get("cancel_event")
+        assert isinstance(cancel_event, threading.Event)
+        if cancel_event.is_set():
+            return DownloadResult(success=False, cancelled=True)
+        return DownloadResult(success=True, output_files=[str(tmp_path / "out.mp4")])
+
+    runner = DownloadQueueRunner(max_parallel=2, execute_fn=_execute)
+    ids = [_add(runner, f"https://youtube.com/watch?v={idx}") for idx in ("a", "b", "c")]
+    runner.start_all()
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        with lock:
+            if len(started) >= 2:
+                break
+        time.sleep(0.01)
+    with lock:
+        assert started == [
+            "https://youtube.com/watch?v=a",
+            "https://youtube.com/watch?v=b",
+        ]
+    statuses = {item.id: item.status for item in runner.items()}
+    assert statuses[ids[0]] == QueueItemStatus.RUNNING
+    assert statuses[ids[1]] == QueueItemStatus.RUNNING
+    assert statuses[ids[2]] == QueueItemStatus.PENDING
+    assert runner.get(ids[2]) is not None
+    assert runner.get(ids[2]).start_requested is True
+
+    release.set()
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        if all(item.status == QueueItemStatus.COMPLETED for item in runner.items()):
+            break
+        time.sleep(0.01)
+    assert [item.status for item in runner.items()] == [QueueItemStatus.COMPLETED] * 3
+    runner.shutdown()
+
+
+def test_pause_keeps_part_and_resume_restarts(tmp_path: Path) -> None:
+    part = tmp_path / "clip.mp4.part"
+    part.write_text("partial", encoding="utf-8")
+    gate = threading.Event()
+    calls = {"n": 0}
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        calls["n"] += 1
+        cancel_event = kwargs["cancel_event"]
+        progress_callback = kwargs["progress_callback"]
+        assert callable(progress_callback)
+        progress_callback(
+            {
+                "status": "downloading",
+                "filename": str(part),
+                "downloaded_bytes": 10,
+                "total_bytes": 100,
+            }
+        )
+        gate.wait(timeout=2)
+        assert isinstance(cancel_event, threading.Event)
+        if cancel_event.is_set():
+            return DownloadResult(success=False, cancelled=True, output_files=[str(part)])
+        return DownloadResult(success=True, output_files=[str(tmp_path / "clip.mp4")])
+
+    runner = DownloadQueueRunner(max_parallel=1, execute_fn=_execute)
+    item_id = _add(runner, "https://youtube.com/watch?v=pause")
+    runner.start(item_id)
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item_id).status != QueueItemStatus.RUNNING:
+        time.sleep(0.01)
+
+    runner.pause(item_id)
+    gate.set()
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item_id).status != QueueItemStatus.PAUSED:
+        time.sleep(0.01)
+    assert runner.get(item_id).status == QueueItemStatus.PAUSED
+    assert part.exists()
+
+    gate.clear()
+    runner.resume(item_id)
+    deadline = time.time() + 2
+    while time.time() < deadline and (
+        runner.get(item_id).status != QueueItemStatus.RUNNING or calls["n"] < 2
+    ):
+        time.sleep(0.01)
+    assert calls["n"] == 2
+    gate.set()
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item_id).status != QueueItemStatus.COMPLETED:
+        time.sleep(0.01)
+    assert runner.get(item_id).status == QueueItemStatus.COMPLETED
+    runner.shutdown()
+
+
+def test_cancel_resets_pending_and_deletes_artifacts(tmp_path: Path) -> None:
+    part = tmp_path / "clip.mp4.part"
+    part.write_text("partial", encoding="utf-8")
+    ytdl = tmp_path / "clip.mp4.ytdl"
+    ytdl.write_text("meta", encoding="utf-8")
+    gate = threading.Event()
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        progress_callback = kwargs["progress_callback"]
+        cancel_event = kwargs["cancel_event"]
+        progress_callback(
+            {
+                "status": "downloading",
+                "filename": str(tmp_path / "clip.mp4"),
+                "downloaded_bytes": 10,
+                "total_bytes": 100,
+            }
+        )
+        gate.wait(timeout=2)
+        assert isinstance(cancel_event, threading.Event)
+        if cancel_event.is_set():
+            return DownloadResult(
+                success=False,
+                cancelled=True,
+                output_files=[str(tmp_path / "clip.mp4")],
+            )
+        return DownloadResult(success=True)
+
+    runner = DownloadQueueRunner(max_parallel=1, execute_fn=_execute)
+    item_id = _add(runner, "https://youtube.com/watch?v=cancel")
+    runner.start(item_id)
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item_id).status != QueueItemStatus.RUNNING:
+        time.sleep(0.01)
+
+    runner.cancel(item_id)
+    gate.set()
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item_id).status != QueueItemStatus.PENDING:
+        time.sleep(0.01)
+    item = runner.get(item_id)
+    assert item is not None
+    assert item.status == QueueItemStatus.PENDING
+    assert item.progress == 0.0
+    assert item.start_requested is False
+    assert not part.exists()
+    assert not ytdl.exists()
+    runner.shutdown()
+
+
+def test_remove_running_deletes_and_drops(tmp_path: Path) -> None:
+    part = tmp_path / "gone.mp4.part"
+    part.write_text("x", encoding="utf-8")
+    gate = threading.Event()
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        kwargs["progress_callback"](
+            {
+                "status": "downloading",
+                "filename": str(part),
+                "downloaded_bytes": 1,
+                "total_bytes": 10,
+            }
+        )
+        gate.wait(timeout=2)
+        return DownloadResult(success=False, cancelled=True, output_files=[str(part)])
+
+    runner = DownloadQueueRunner(max_parallel=1, execute_fn=_execute)
+    item_id = _add(runner, "https://youtube.com/watch?v=remove")
+    runner.start(item_id)
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item_id).status != QueueItemStatus.RUNNING:
+        time.sleep(0.01)
+
+    runner.remove(item_id)
+    gate.set()
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item_id) is not None:
+        time.sleep(0.01)
+    assert runner.get(item_id) is None
+    assert not part.exists()
+    runner.shutdown()
+
+
+def test_remove_pending_keeps_files(tmp_path: Path) -> None:
+    kept = tmp_path / "kept.mp4"
+    kept.write_text("ok", encoding="utf-8")
+    runner = DownloadQueueRunner(
+        max_parallel=1,
+        execute_fn=lambda *a, **k: DownloadResult(success=True),
+    )
+    item_id = _add(runner, "https://youtube.com/watch?v=keep")
+    runner.remove(item_id)
+    assert runner.get(item_id) is None
+    assert kept.exists()
+    runner.shutdown(wait=False)
+
+
+def test_error_isolates_other_items(tmp_path: Path) -> None:
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        if plan.url.endswith("fail"):
+            return DownloadResult(success=False, error="boom")
+        return DownloadResult(success=True, output_files=[str(tmp_path / "ok.mp4")])
+
+    runner = DownloadQueueRunner(max_parallel=2, execute_fn=_execute)
+    fail_id = _add(runner, "https://youtube.com/watch?v=fail")
+    ok_id = _add(runner, "https://youtube.com/watch?v=ok")
+    runner.start_all()
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        statuses = {item.id: item.status for item in runner.items()}
+        if (
+            statuses[fail_id] == QueueItemStatus.FAILED
+            and statuses[ok_id] == QueueItemStatus.COMPLETED
+        ):
+            break
+        time.sleep(0.01)
+    assert runner.get(fail_id).status == QueueItemStatus.FAILED
+    assert runner.get(fail_id).error == "boom"
+    assert runner.get(ok_id).status == QueueItemStatus.COMPLETED
+    runner.clear_completed()
+    assert runner.items() == []
+    runner.shutdown(wait=False)
+
+
+def test_update_pending_and_settings_guard() -> None:
+    runner = DownloadQueueRunner(
+        max_parallel=1,
+        execute_fn=lambda *a, **k: DownloadResult(success=True),
+    )
+    item_id = _add(runner, "https://youtube.com/watch?v=settings")
+    new_request = _request("https://youtube.com/watch?v=settings")
+    new_request.resolution = "1080p"
+    new_plan = _plan("https://youtube.com/watch?v=settings")
+    new_plan.container = "mkv"
+    updated = runner.update_pending(item_id, request=new_request, plan=new_plan)
+    assert updated.request.resolution == "1080p"
+    assert updated.plan.container == "mkv"
+
+    gate = threading.Event()
+
+    def _blocking(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        gate.wait(timeout=2)
+        return DownloadResult(success=True)
+
+    runner.shutdown(wait=False)
+    runner = DownloadQueueRunner(max_parallel=1, execute_fn=_blocking)
+    item_id = _add(runner, "https://youtube.com/watch?v=noguard")
+    runner.start(item_id)
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item_id).status != QueueItemStatus.RUNNING:
+        time.sleep(0.01)
+    with pytest.raises(QueueError, match="pending"):
+        runner.update_pending(
+            item_id, request=_request("https://youtube.com/watch?v=noguard"), plan=_plan()
+        )
+    gate.set()
+    runner.shutdown()
+
+
+def test_delete_item_artifacts_helper(tmp_path: Path) -> None:
+    media = tmp_path / "video.mp4"
+    part = tmp_path / "video.mp4.part"
+    ytdl = tmp_path / "video.mp4.ytdl"
+    media.write_text("m", encoding="utf-8")
+    part.write_text("p", encoding="utf-8")
+    ytdl.write_text("y", encoding="utf-8")
+    delete_item_artifacts([str(media)])
+    assert not media.exists()
+    assert not part.exists()
+    assert not ytdl.exists()
+
+
+def test_max_parallel_constructor_validation() -> None:
+    with pytest.raises(ValueError, match="max_parallel"):
+        DownloadQueueRunner(max_parallel=0)
+    with pytest.raises(ValueError, match="max_parallel"):
+        DownloadQueueRunner(max_parallel=6)

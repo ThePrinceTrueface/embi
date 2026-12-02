@@ -1,7 +1,7 @@
 """Unit tests for the Embi AI CLI hierarchy, aliases, and configuration commands."""
 
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from typer.testing import CliRunner
@@ -499,3 +499,67 @@ def test_cli_download_renders_media_info(tmp_path: Path) -> None:
     assert "My Clip" in res.output
     assert "Arte" in res.output
     assert "5.0 MB" in res.output
+
+
+def test_cli_setup_persists_cookies_and_ignore_cookies_bypasses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    cookie_file = tmp_path / "cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+
+    setup_res = runner.invoke(
+        app,
+        [
+            "setup",
+            "--only",
+            "download",
+            "--output-dir",
+            str(tmp_path / "dl"),
+            "--cookies",
+            str(cookie_file),
+            "--non-interactive",
+        ],
+    )
+    assert setup_res.exit_code == 0
+    assert "cookies = " in cfg_path.read_text(encoding="utf-8")
+
+    raw_info = {
+        "id": "vid1",
+        "title": "My Clip",
+        "webpage_url": "https://youtube.com/watch?v=vid1",
+        "extractor_key": "Youtube",
+        "formats": [
+            {
+                "format_id": "22",
+                "ext": "mp4",
+                "height": 720,
+                "vcodec": "avc1",
+                "acodec": "mp4a",
+            }
+        ],
+        "requested_downloads": [{"filepath": str(tmp_path / "dl" / "My Clip.mp4")}],
+    }
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+    mock_ydl.extract_info.return_value = raw_info
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        res_with = runner.invoke(app, ["inspect", "https://youtube.com/watch?v=vid1"])
+        assert res_with.exit_code == 0
+        assert ydl_cls.call_args.args[0]["cookiefile"] == str(cookie_file)
+
+        res_ignored = runner.invoke(
+            app, ["inspect", "https://youtube.com/watch?v=vid1", "--ignore-cookies"]
+        )
+        assert res_ignored.exit_code == 0
+        assert "cookiefile" not in ydl_cls.call_args.args[0]
+
+        dl_ignored = runner.invoke(
+            app,
+            ["download", "https://youtube.com/watch?v=vid1", "--auto", "--ignore-cookies"],
+        )
+        assert dl_ignored.exit_code == 0
+        for call in ydl_cls.call_args_list[-2:]:
+            assert "cookiefile" not in call.args[0]

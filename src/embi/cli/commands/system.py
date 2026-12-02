@@ -83,6 +83,7 @@ def _configure_download(
     output_dir: str | None,
     filename_style: FilenameStyle | None,
     quality: str | None,
+    audio_quality: str | None,
     container: str | None,
     audio_format: str | None,
     audio_language: str | None,
@@ -90,6 +91,8 @@ def _configure_download(
     thumbnail_mode: ThumbnailMode | None,
     subtitles: bool | None,
     subtitle_languages: list[str] | None,
+    cookies: str | None,
+    max_parallel: int | None,
     non_interactive: bool,
 ) -> None:
     """Configure default output directory, media preferences, and subtitle/thumbnail defaults."""
@@ -98,6 +101,9 @@ def _configure_download(
         filename_style if filename_style is not None else config.output.filename_style
     )
     resolved_quality = quality if quality is not None else config.download.quality
+    resolved_audio_quality = (
+        audio_quality if audio_quality is not None else config.download.audio_quality
+    )
     resolved_container = container if container is not None else config.download.container
     resolved_audio_fmt = audio_format if audio_format is not None else config.download.audio_format
     resolved_audio_lang = (
@@ -110,6 +116,10 @@ def _configure_download(
     resolved_subs = subtitles if subtitles is not None else config.subtitles.enabled
     resolved_sub_langs = (
         subtitle_languages if subtitle_languages is not None else list(config.subtitles.languages)
+    )
+    resolved_cookies = cookies if cookies is not None else config.download.cookies
+    resolved_max_parallel = (
+        max_parallel if max_parallel is not None else config.download.max_parallel
     )
 
     if not non_interactive:
@@ -132,6 +142,11 @@ def _configure_download(
             resolved_quality = typer.prompt(
                 "Default video quality (e.g. best-compatible, 1080p, 720p)",
                 default=resolved_quality,
+            )
+        if audio_quality is None:
+            resolved_audio_quality = typer.prompt(
+                "Default audio quality (e.g. 192kbps, 182kbps, best)",
+                default=resolved_audio_quality,
             )
         if container is None:
             resolved_container = typer.prompt(
@@ -172,6 +187,22 @@ def _configure_download(
                 show_default=bool(resolved_sub_langs),
             )
             resolved_sub_langs = [part.strip() for part in langs_raw.split(",") if part.strip()]
+        if cookies is None:
+            resolved_cookies = typer.prompt(
+                "Optional yt-dlp cookies (file path or Cookie header, leave blank to skip)",
+                default=resolved_cookies,
+                show_default=bool(resolved_cookies),
+            )
+        if max_parallel is None:
+            resolved_max_parallel = typer.prompt(
+                "Max parallel TUI downloads (1-5)",
+                default=resolved_max_parallel,
+                type=int,
+            )
+
+    if not 1 <= int(resolved_max_parallel) <= 5:
+        render_error("Invalid max parallel value.", "Expected an integer between 1 and 5.")
+        raise typer.Exit(code=1)
 
     try:
         validated_dir = validate_output_directory(resolved_output)
@@ -182,6 +213,7 @@ def _configure_download(
     config.output.directory = resolved_output.strip() or str(validated_dir)
     config.output.filename_style = resolved_filename_style
     config.download.quality = resolved_quality.strip() or "best-compatible"
+    config.download.audio_quality = resolved_audio_quality.strip() or "192kbps"
     config.download.container = resolved_container.strip() or "mp4"
     config.download.audio_format = resolved_audio_fmt.strip().lower() or "m4a"
     config.download.audio_language = resolved_audio_lang.strip() or "original"
@@ -189,11 +221,14 @@ def _configure_download(
     config.download.thumbnail_mode = resolved_thumb_mode
     config.subtitles.enabled = resolved_subs
     config.subtitles.languages = resolved_sub_langs
+    config.download.cookies = resolved_cookies.strip()
+    config.download.max_parallel = int(resolved_max_parallel)
 
     render_status(
         "SUCCESS",
         f"Download defaults: dir={config.output.directory}, quality={config.download.quality}, "
-        f"container={config.download.container}, audio={config.download.audio_language}",
+        f"container={config.download.container}, audio={config.download.audio_language}, "
+        f"max_parallel={config.download.max_parallel}",
     )
 
 
@@ -297,6 +332,12 @@ def setup_command(
     quality: str | None = typer.Option(
         None, "--quality", "-q", help="Default video resolution (e.g. best-compatible, 1080p)."
     ),
+    audio_quality: str | None = typer.Option(
+        None,
+        "--audio-quality",
+        "-aq",
+        help="Default audio quality/bitrate (e.g. 192kbps, 182kbps, best).",
+    ),
     container: str | None = typer.Option(
         None, "--container", "-vf", help="Default media container format (e.g. mp4, mkv)."
     ),
@@ -322,6 +363,21 @@ def setup_command(
     subtitle_languages: Annotated[
         list[str] | None,
         typer.Option("--subtitle-language", "-sl", help="Default subtitle language(s)."),
+    ] = None,
+    cookies: str | None = typer.Option(
+        None,
+        "--cookies",
+        help="Optional yt-dlp cookies (path to cookies.txt or raw Cookie header string).",
+    ),
+    max_parallel: Annotated[
+        int | None,
+        typer.Option(
+            "--max-parallel",
+            "-j",
+            help="Max parallel TUI downloads (1-5, default 3).",
+            min=1,
+            max=5,
+        ),
     ] = None,
     ai: bool | None = typer.Option(
         None, "--ai/--no-ai", help="Enable or disable AI planning ('embi ask')."
@@ -377,6 +433,7 @@ def setup_command(
             output_dir=output_dir,
             filename_style=filename_style,
             quality=quality,
+            audio_quality=audio_quality,
             container=container,
             audio_format=audio_format,
             audio_language=audio_language,
@@ -384,6 +441,8 @@ def setup_command(
             thumbnail_mode=thumbnail_mode,
             subtitles=subtitles,
             subtitle_languages=subtitle_languages,
+            cookies=cookies,
+            max_parallel=max_parallel,
             non_interactive=non_interactive,
         )
 

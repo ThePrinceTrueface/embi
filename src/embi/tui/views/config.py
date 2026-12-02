@@ -48,6 +48,9 @@ class ConfigView(VerticalScroll):
                 with Vertical(classes="col"):
                     yield Label("Audio format", classes="field-label")
                     yield Input(id="cfg-audio-format")
+                with Vertical(classes="col"):
+                    yield Label("Audio quality", classes="field-label")
+                    yield Input(id="cfg-audio-quality")
                 with Vertical(classes="col-last"):
                     yield Label("Audio language", classes="field-label")
                     yield Input(id="cfg-audio-lang")
@@ -73,6 +76,17 @@ class ConfigView(VerticalScroll):
                 with Vertical(classes="col-last"):
                     yield Label("Subtitle languages", classes="field-label")
                     yield Input(placeholder="fr,en", id="cfg-sub-langs")
+
+            with Horizontal(classes="row"):
+                with Vertical(classes="col"):
+                    yield Label("yt-dlp cookies (optional path or header)", classes="field-label")
+                    yield Input(
+                        placeholder="Path to cookies.txt or raw Cookie header",
+                        id="cfg-cookies",
+                    )
+                with Vertical(classes="col-last"):
+                    yield Label("Max parallel downloads (1-5)", classes="field-label")
+                    yield Input(placeholder="3", id="cfg-max-parallel")
 
             yield Label("AI Assistant", classes="section-title")
             with Horizontal(classes="row"):
@@ -108,11 +122,14 @@ class ConfigView(VerticalScroll):
         self.query_one("#cfg-quality", Input).value = config.download.quality
         self.query_one("#cfg-container", Input).value = config.download.container
         self.query_one("#cfg-audio-format", Input).value = config.download.audio_format
+        self.query_one("#cfg-audio-quality", Input).value = config.download.audio_quality
         self.query_one("#cfg-audio-lang", Input).value = config.download.audio_language
         self.query_one("#cfg-thumbnail", Switch).value = config.download.thumbnail
         self.query_one("#cfg-thumb-mode", Select).value = config.download.thumbnail_mode.value
         self.query_one("#cfg-subtitles", Switch).value = config.subtitles.enabled
         self.query_one("#cfg-sub-langs", Input).value = ",".join(config.subtitles.languages)
+        self.query_one("#cfg-cookies", Input).value = config.download.cookies
+        self.query_one("#cfg-max-parallel", Input).value = str(config.download.max_parallel)
         self.query_one("#cfg-ai-enabled", Switch).value = config.ai.enabled
         self.query_one("#cfg-ai-provider", Input).value = config.ai.provider
         self.query_one("#cfg-ai-model", Input).value = config.ai.model
@@ -147,6 +164,9 @@ class ConfigView(VerticalScroll):
         cfg.download.audio_format = (
             self.query_one("#cfg-audio-format", Input).value.strip().lower() or "m4a"
         )
+        cfg.download.audio_quality = (
+            self.query_one("#cfg-audio-quality", Input).value.strip() or "192kbps"
+        )
         cfg.download.audio_language = (
             self.query_one("#cfg-audio-lang", Input).value.strip() or "original"
         )
@@ -157,6 +177,17 @@ class ConfigView(VerticalScroll):
         cfg.subtitles.enabled = self.query_one("#cfg-subtitles", Switch).value
         sub_raw = self.query_one("#cfg-sub-langs", Input).value
         cfg.subtitles.languages = [p.strip() for p in sub_raw.split(",") if p.strip()]
+        cfg.download.cookies = self.query_one("#cfg-cookies", Input).value.strip()
+        max_parallel_raw = self.query_one("#cfg-max-parallel", Input).value.strip() or "3"
+        try:
+            max_parallel = int(max_parallel_raw)
+        except ValueError:
+            status.update("Max parallel must be an integer between 1 and 5.")
+            return
+        if not 1 <= max_parallel <= 5:
+            status.update("Max parallel must be an integer between 1 and 5.")
+            return
+        cfg.download.max_parallel = max_parallel
         cfg.ai.enabled = self.query_one("#cfg-ai-enabled", Switch).value
         cfg.ai.provider = self.query_one("#cfg-ai-provider", Input).value.strip().lower()
         cfg.ai.model = self.query_one("#cfg-ai-model", Input).value.strip()

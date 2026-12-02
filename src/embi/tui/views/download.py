@@ -1,31 +1,140 @@
-"""Download (Video & Audio) tab view for the Embi AI TUI."""
+"""Download (Video & Audio) tab view with a bounded parallel queue."""
+
+from __future__ import annotations
 
 import threading
 
 from textual import work
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.message import Message
 from textual.widgets import Button, Input, Label, ProgressBar, Select, Static, Switch
 
 from embi.cli.arguments import build_media_request
 from embi.cli.presentation import format_download_media_summary
-from embi.execution.executor import DownloadExecutor
 from embi.execution.process import validate_binary
+from embi.execution.queue_runner import (
+    DownloadQueueRunner,
+    QueueError,
+    QueueItem,
+    QueueItemStatus,
+)
 from embi.execution.ytdlp_adapter import YtDlpError
 from embi.media.inspector import MediaInspector
-from embi.planning.models import DownloadPlan, MediaMode, PlanStatus, ThumbnailMode
+from embi.planning.models import MediaMode, MediaRequest, PlanStatus, ThumbnailMode
 from embi.planning.planner import build_download_plan
 from embi.planning.validation import ValidationErrorDetail, validate_media_url
-from embi.tui.modals import ConfirmDownloadModal, format_plan_summary
+from embi.tui.modals import ConfirmDownloadModal, ItemSettingsModal, format_plan_summary
+
+
+def _prefs_summary(item: QueueItem) -> str:
+    req = item.request
+    plan = item.plan
+    if req.mode == MediaMode.AUDIO:
+        fmt = req.audio_format or plan.audio_format or "audio"
+        quality = req.audio_quality or plan.audio_quality or "192kbps"
+    else:
+        fmt = req.container or plan.container or "video"
+        quality = req.resolution or "default"
+    lang = req.audio_language or "original"
+    thumb = plan.thumbnail_mode.value if plan.thumbnail else "off"
+    return f"{req.mode.value} · {quality} · {fmt} · lang={lang} · thumb={thumb}"
+
+
+class QueueItemAction(Message):
+    """User action emitted from a queue item card."""
+
+    def __init__(self, item_id: str, action: str) -> None:
+        super().__init__()
+        self.item_id = item_id
+        self.action = action
+
+
+class QueueItemCard(Vertical):
+    """Full-width card for one queued download with per-item controls."""
+
+    def __init__(self, item: QueueItem, **kwargs: object) -> None:
+        super().__init__(classes=f"queue-card status-{item.status.value}", **kwargs)
+        self.item_id = item.id
+        self._item = item
+        self._rendered_status = item.status
+        self._rendered_error = item.error or ""
+        self._rendered_prefs = _prefs_summary(item)
+
+    def compose(self) -> ComposeResult:
+        item = self._item
+        title = item.media.title or item.url
+        with Horizontal(classes="queue-card-header"):
+            yield Static(title, classes="queue-card-title")
+            yield Static(item.status.value.upper(), classes="queue-status-badge")
+        yield Static(_prefs_summary(item), classes="queue-card-prefs")
+        yield ProgressBar(
+            total=100,
+            show_eta=False,
+            classes="queue-card-progress",
+        )
+        with Horizontal(classes="queue-card-actions"):
+            if item.status == QueueItemStatus.PENDING:
+                yield Button("Start", variant="primary", classes="card-start")
+                yield Button("Settings", classes="card-settings")
+                yield Button("Remove", variant="error", classes="card-remove")
+            elif item.status == QueueItemStatus.RUNNING:
+                yield Button("Pause", classes="card-pause")
+                yield Button("Cancel", variant="error", classes="card-cancel")
+                yield Button("Remove", variant="error", classes="card-remove")
+            elif item.status == QueueItemStatus.PAUSED:
+                yield Button("Resume", variant="primary", classes="card-resume")
+                yield Button("Cancel", variant="error", classes="card-cancel")
+                yield Button("Remove", variant="error", classes="card-remove")
+            else:
+                yield Button("Remove", variant="error", classes="card-remove")
+        if item.error:
+            yield Static(item.error, classes="queue-card-error")
+
+    def on_mount(self) -> None:
+        self.query_one(ProgressBar).update(progress=self._item.progress)
+
+    def update_item(self, item: QueueItem) -> bool:
+        """Update progress in-place when structure/status is unchanged; return False to rebuild."""
+        prefs = _prefs_summary(item)
+        error = item.error or ""
+        if (
+            item.status != self._rendered_status
+            or error != self._rendered_error
+            or prefs != self._rendered_prefs
+        ):
+            return False
+        self._item = item
+        self.query_one(ProgressBar).update(progress=item.progress)
+        return True
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        classes = set(event.button.classes)
+        action_map = {
+            "card-start": "start",
+            "card-settings": "settings",
+            "card-remove": "remove",
+            "card-pause": "pause",
+            "card-cancel": "cancel",
+            "card-resume": "resume",
+        }
+        for class_name, action in action_map.items():
+            if class_name in classes:
+                self.post_message(QueueItemAction(self.item_id, action))
+                return
 
 
 class DownloadView(VerticalScroll):
-    """Wrapper view around Embi's deterministic download & audio pipeline."""
+    """Composer + parallel download queue for Embi's deterministic pipeline."""
 
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)
-        self._cancel_event: threading.Event | None = None
-        self._busy = False
+        self._composer_busy = False
+        self._queue: DownloadQueueRunner | None = None
+        self._refresh_lock = threading.Lock()
+        self._refresh_pending = False
+        self._ui_thread_id: int | None = None
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="panel"):
@@ -43,12 +152,18 @@ class DownloadView(VerticalScroll):
                     )
                 with Vertical(classes="col"):
                     yield Label(
-                        "Quality (e.g. best-compatible, 1080p, 720p)", classes="field-label"
+                        "Video quality (e.g. best-compatible, 1080p)", classes="field-label"
                     )
                     yield Input(placeholder="config default", id="dl-quality")
+                with Vertical(classes="col"):
+                    yield Label("Video container (e.g. mp4, mkv)", classes="field-label")
+                    yield Input(placeholder="config default", id="dl-container")
+                with Vertical(classes="col"):
+                    yield Label("Audio quality (e.g. 192kbps, best)", classes="field-label")
+                    yield Input(placeholder="config default", id="dl-audio-quality")
                 with Vertical(classes="col-last"):
-                    yield Label("Container / Audio format", classes="field-label")
-                    yield Input(placeholder="mp4 / m4a (default)", id="dl-format")
+                    yield Label("Audio format (e.g. m4a, mp3)", classes="field-label")
+                    yield Input(placeholder="config default", id="dl-audio-format")
 
             with Horizontal(classes="row"):
                 with Vertical(classes="col"):
@@ -85,26 +200,41 @@ class DownloadView(VerticalScroll):
 
             with Horizontal(classes="row"):
                 yield Button("Plan", id="dl-plan-btn")
-                yield Button("Download", variant="primary", id="dl-start-btn")
-                yield Button("Cancel", variant="error", id="dl-cancel-btn", disabled=True)
+                yield Button("Add to queue", variant="primary", id="dl-add-btn")
 
-        with Vertical(classes="panel"):
-            yield Label("Plan & Progress", classes="section-title")
             yield Static("", id="dl-media-info", classes="status-line")
-            yield ProgressBar(total=100, show_eta=False, id="dl-progress")
-            yield Static("Ready.", id="dl-status", classes="status-line")
             yield Static("", id="dl-plan-preview")
+            yield Static("Ready.", id="dl-status", classes="status-line")
+
+        with Vertical(classes="panel", id="dl-queue-panel"):
+            with Horizontal(classes="queue-header"):
+                yield Label("Download queue", classes="section-title")
+                yield Button("Download all", variant="primary", id="dl-download-all-btn")
+                yield Button("Clear completed", id="dl-clear-btn")
+            yield Vertical(id="dl-queue-list")
 
     def on_mount(self) -> None:
+        self._ui_thread_id = threading.get_ident()
         self.sync_from_config()
+        self._ensure_queue()
+        self._render_queue()
+
+    def on_unmount(self) -> None:
+        if self._queue is not None:
+            self._queue.shutdown(wait=False)
+            self._queue = None
 
     def sync_from_config(self) -> None:
         """Populate default switches and placeholders from the active EmbiConfig."""
         cfg = self.app.embi_config  # type: ignore[attr-defined]
         self.query_one("#dl-quality", Input).placeholder = f"default: {cfg.download.quality}"
+        self.query_one("#dl-container", Input).placeholder = f"default: {cfg.download.container}"
         self.query_one(
-            "#dl-format", Input
-        ).placeholder = f"default: {cfg.download.container} / {cfg.download.audio_format}"
+            "#dl-audio-quality", Input
+        ).placeholder = f"default: {cfg.download.audio_quality}"
+        self.query_one(
+            "#dl-audio-format", Input
+        ).placeholder = f"default: {cfg.download.audio_format}"
         self.query_one("#dl-lang", Input).placeholder = f"default: {cfg.download.audio_language}"
         sub_default = ",".join(cfg.subtitles.languages) or "none"
         self.query_one("#dl-sub-langs", Input).placeholder = f"default: {sub_default}"
@@ -114,6 +244,14 @@ class DownloadView(VerticalScroll):
         self.query_one("#dl-thumbnail", Switch).value = cfg.download.thumbnail
         self.query_one("#dl-thumb-mode", Select).value = cfg.download.thumbnail_mode.value
         self.query_one("#dl-subtitles", Switch).value = cfg.subtitles.enabled
+        if self._queue is not None:
+            self._queue.set_max_parallel(cfg.download.max_parallel)
+            self._queue.ffmpeg_available = validate_binary(
+                "ffmpeg", cfg.tools.ffmpeg_path
+            ).available
+            self._queue.filename_style = cfg.output.filename_style
+            self._queue.filename_template = cfg.output.filename_template
+            self._queue.cookies = cfg.download.cookies
 
     def set_url(self, url: str) -> None:
         """Pre-fill the URL input field."""
@@ -122,13 +260,72 @@ class DownloadView(VerticalScroll):
     def _set_status(self, message: str) -> None:
         self.query_one("#dl-status", Static).update(message)
 
-    def _set_busy(self, busy: bool) -> None:
-        self._busy = busy
+    def _set_composer_busy(self, busy: bool) -> None:
+        self._composer_busy = busy
         self.query_one("#dl-plan-btn", Button).disabled = busy
-        self.query_one("#dl-start-btn", Button).disabled = busy
-        self.query_one("#dl-cancel-btn", Button).disabled = not busy
+        self.query_one("#dl-add-btn", Button).disabled = busy
 
-    def _build_request_from_inputs(self):
+    def _ensure_queue(self) -> DownloadQueueRunner:
+        if self._queue is None:
+            self._rebuild_queue_runner()
+        assert self._queue is not None
+        return self._queue
+
+    def _rebuild_queue_runner(self) -> None:
+        cfg = self.app.embi_config  # type: ignore[attr-defined]
+        if self._queue is not None:
+            self._queue.shutdown(wait=False)
+
+        ffmpeg_ok = validate_binary("ffmpeg", cfg.tools.ffmpeg_path).available
+
+        def _on_change() -> None:
+            self._schedule_queue_refresh()
+
+        self._queue = DownloadQueueRunner(
+            max_parallel=cfg.download.max_parallel,
+            ffmpeg_available=ffmpeg_ok,
+            filename_style=cfg.output.filename_style,
+            filename_template=cfg.output.filename_template,
+            cookies=cfg.download.cookies,
+            on_change=_on_change,
+        )
+
+    def _schedule_queue_refresh(self) -> None:
+        with self._refresh_lock:
+            if self._refresh_pending:
+                return
+            self._refresh_pending = True
+
+        if self._ui_thread_id is not None and threading.get_ident() == self._ui_thread_id:
+            self.call_after_refresh(self._flush_queue_refresh)
+            return
+
+        try:
+            self.app.call_from_thread(self._flush_queue_refresh)
+        except RuntimeError:
+            with self._refresh_lock:
+                self._refresh_pending = False
+
+    def _flush_queue_refresh(self) -> None:
+        with self._refresh_lock:
+            self._refresh_pending = False
+        self._render_queue()
+
+    def _render_queue(self) -> None:
+        queue_list = self.query_one("#dl-queue-list", Vertical)
+        runner = self._ensure_queue()
+        items = runner.items()
+        existing_cards = list(queue_list.query(QueueItemCard))
+        if len(existing_cards) == len(items) and all(
+            card.item_id == item.id and card.update_item(item)
+            for card, item in zip(existing_cards, items, strict=True)
+        ):
+            return
+        queue_list.remove_children()
+        for item in items:
+            queue_list.mount(QueueItemCard(item))
+
+    def _build_request_from_inputs(self) -> MediaRequest:
         cfg = self.app.embi_config  # type: ignore[attr-defined]
         raw_url = self.query_one("#dl-url", Input).value.strip()
         validated_url = validate_media_url(raw_url)
@@ -136,7 +333,9 @@ class DownloadView(VerticalScroll):
         audio_only = mode_val == MediaMode.AUDIO.value
 
         quality = self.query_one("#dl-quality", Input).value.strip() or None
-        fmt = self.query_one("#dl-format", Input).value.strip() or None
+        video_container = self.query_one("#dl-container", Input).value.strip().lower() or None
+        audio_quality = self.query_one("#dl-audio-quality", Input).value.strip() or None
+        audio_fmt = self.query_one("#dl-audio-format", Input).value.strip().lower() or None
         lang = self.query_one("#dl-lang", Input).value.strip() or None
         sub_langs_raw = self.query_one("#dl-sub-langs", Input).value.strip()
         sub_langs = [p.strip() for p in sub_langs_raw.split(",") if p.strip()] or None
@@ -151,10 +350,11 @@ class DownloadView(VerticalScroll):
             url=validated_url,
             config=cfg,
             audio_language=lang or ("original" if audio_only else None),
-            video_format=None if audio_only else fmt,
-            audio_format=fmt if audio_only else None,
+            video_format=video_container,
+            audio_format=audio_fmt,
             audio_only=audio_only,
             quality=quality,
+            audio_quality=audio_quality,
             thumbnail=thumb,
             thumbnail_mode=thumb_mode,
             subtitles=subs,
@@ -165,14 +365,35 @@ class DownloadView(VerticalScroll):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "dl-plan-btn":
-            self._run_acquisition(execute=False)
-        elif event.button.id == "dl-start-btn":
-            self._run_acquisition(execute=True)
-        elif event.button.id == "dl-cancel-btn" and self._cancel_event is not None:
-            self._cancel_event.set()
-            self._set_status("Cancelling download...")
+            self._start_composer(enqueue=False)
+        elif event.button.id == "dl-add-btn":
+            self._start_composer(enqueue=True)
+        elif event.button.id == "dl-download-all-btn":
+            self._download_all()
+        elif event.button.id == "dl-clear-btn":
+            self._ensure_queue().clear_completed()
+            self._render_queue()
 
-    def _confirm_plan_sync(self, plan: DownloadPlan, needs_fallback: bool) -> bool:
+    def on_queue_item_action(self, message: QueueItemAction) -> None:
+        runner = self._ensure_queue()
+        try:
+            if message.action == "start":
+                self._start_item(message.item_id)
+            elif message.action == "resume":
+                runner.resume(message.item_id)
+            elif message.action == "pause":
+                runner.pause(message.item_id)
+            elif message.action == "cancel":
+                runner.cancel(message.item_id)
+            elif message.action == "remove":
+                runner.remove(message.item_id)
+            elif message.action == "settings":
+                self._open_settings(message.item_id)
+        except QueueError as exc:
+            self._set_status(str(exc))
+        self._render_queue()
+
+    def _confirm_plan_sync(self, plan, needs_fallback: bool) -> bool:
         decision: dict[str, bool] = {"ok": False}
         done = threading.Event()
 
@@ -188,19 +409,102 @@ class DownloadView(VerticalScroll):
         done.wait()
         return decision["ok"]
 
-    @work(thread=True)
-    def _run_acquisition(self, *, execute: bool) -> None:
-        if self._busy:
+    def _start_item(self, item_id: str) -> None:
+        runner = self._ensure_queue()
+        item = runner.get(item_id)
+        if item is None:
             return
-        self.app.call_from_thread(self._set_busy, True)
-        self.app.call_from_thread(self.query_one("#dl-progress", ProgressBar).update, progress=0)
-        self._cancel_event = threading.Event()
+        if (
+            item.plan.status == PlanStatus.NEEDS_CONFIRMATION
+            and not item.request.auto
+            and item.status == QueueItemStatus.PENDING
+        ):
 
+            def _after(confirmed: bool | None) -> None:
+                if not confirmed:
+                    self._set_status("Start cancelled.")
+                    return
+                current = runner.get(item_id)
+                if current is None:
+                    return
+                current.plan.status = PlanStatus.READY
+                try:
+                    runner.start(item_id)
+                except QueueError as exc:
+                    self._set_status(str(exc))
+                self._render_queue()
+
+            self.app.push_screen(
+                ConfirmDownloadModal(item.plan, needs_fallback_confirm=True),
+                _after,
+            )
+            return
+        if item.plan.status == PlanStatus.NEEDS_CONFIRMATION:
+            item.plan.status = PlanStatus.READY
+        runner.start(item_id)
+
+    def _download_all(self) -> None:
+        runner = self._ensure_queue()
+        for item in runner.items():
+            if (
+                item.status == QueueItemStatus.PENDING
+                and item.plan.status == PlanStatus.NEEDS_CONFIRMATION
+            ):
+                item.plan.status = PlanStatus.READY
+        try:
+            runner.start_all()
+        except QueueError as exc:
+            self._set_status(str(exc))
+        self._render_queue()
+
+    def _open_settings(self, item_id: str) -> None:
+        runner = self._ensure_queue()
+        item = runner.get(item_id)
+        if item is None or item.status != QueueItemStatus.PENDING:
+            self._set_status("Settings are only available for pending items.")
+            return
+
+        def _apply(updated: MediaRequest | None) -> None:
+            if updated is None:
+                return
+            cfg = self.app.embi_config  # type: ignore[attr-defined]
+            current = runner.get(item_id)
+            if current is None:
+                return
+            plan = build_download_plan(updated, current.media, cfg)
+            if plan.status == PlanStatus.INFEASIBLE:
+                self._set_status("Updated plan is infeasible.")
+                return
+            try:
+                runner.update_pending(item_id, request=updated, plan=plan)
+            except QueueError as exc:
+                self._set_status(str(exc))
+                return
+            self._set_status("Item settings updated.")
+            self._render_queue()
+
+        self.app.push_screen(
+            ItemSettingsModal(item.request, title=item.media.title or item.url),
+            _apply,
+        )
+
+    def _start_composer(self, *, enqueue: bool) -> None:
+        if self._composer_busy:
+            return
         try:
             request = self._build_request_from_inputs()
+        except ValidationErrorDetail as exc:
+            self._set_status(f"Error: {exc}")
+            return
+        self._set_composer_busy(True)
+        self._set_status(f"Inspecting {request.url}...")
+        self._run_composer(request=request, enqueue=enqueue)
+
+    @work(thread=True)
+    def _run_composer(self, *, request: MediaRequest, enqueue: bool) -> None:
+        try:
             cfg = self.app.embi_config  # type: ignore[attr-defined]
-            self.app.call_from_thread(self._set_status, f"Inspecting {request.url}...")
-            media = MediaInspector().inspect(request.url)
+            media = MediaInspector(cookies=cfg.download.cookies).inspect(request.url)
             plan = build_download_plan(request, media, cfg)
 
             self.app.call_from_thread(
@@ -216,67 +520,24 @@ class DownloadView(VerticalScroll):
                 self.app.call_from_thread(self._set_status, "Plan infeasible.")
                 return
 
-            if not execute:
+            if not enqueue:
                 self.app.call_from_thread(self._set_status, "Plan resolved (dry run).")
                 return
 
             if plan.status == PlanStatus.NEEDS_CONFIRMATION and not request.auto:
                 if not self._confirm_plan_sync(plan, True):
-                    self.app.call_from_thread(self._set_status, "Download cancelled.")
+                    self.app.call_from_thread(self._set_status, "Add to queue cancelled.")
                     return
                 plan.status = PlanStatus.READY
 
-            def _on_progress(status: dict[str, object]) -> None:
-                if status.get("status") == "downloading":
-                    total = status.get("total_bytes") or status.get("total_bytes_estimate")
-                    downloaded = status.get("downloaded_bytes") or 0
-                    if isinstance(total, (int, float)) and total > 0:
-                        pct = min(100.0, float(downloaded) / float(total) * 100.0)
-                        self.app.call_from_thread(
-                            self.query_one("#dl-progress", ProgressBar).update,
-                            progress=pct,
-                        )
-                        self.app.call_from_thread(
-                            self.query_one("#dl-media-info", Static).update,
-                            format_download_media_summary(
-                                media,
-                                plan,
-                                downloaded_bytes=float(downloaded)
-                                if isinstance(downloaded, (int, float))
-                                else 0.0,
-                                total_bytes=float(total),
-                            ),
-                        )
-                elif status.get("status") == "finished":
-                    self.app.call_from_thread(
-                        self.query_one("#dl-progress", ProgressBar).update,
-                        progress=100,
-                    )
+            try:
+                self._ensure_queue().add(request=request, media=media, plan=plan)
+            except QueueError as exc:
+                self.app.call_from_thread(self._set_status, str(exc))
+                return
 
-            self.app.call_from_thread(self._set_status, "Downloading...")
-            ffmpeg_ok = validate_binary("ffmpeg", cfg.tools.ffmpeg_path).available
-            result = DownloadExecutor().execute(
-                plan,
-                media,
-                ffmpeg_available=ffmpeg_ok,
-                progress_callback=_on_progress,
-                cancel_event=self._cancel_event,
-                filename_style=cfg.output.filename_style,
-                filename_template=cfg.output.filename_template,
-            )
-
-            if result.cancelled:
-                self.app.call_from_thread(self._set_status, "Download cancelled.")
-            elif result.success:
-                files = ", ".join(result.output_files) if result.output_files else "saved"
-                self.app.call_from_thread(self._set_status, f"Complete: {files}")
-            else:
-                self.app.call_from_thread(
-                    self._set_status,
-                    f"Failed: {result.error_message or 'Unknown error'}",
-                )
+            self.app.call_from_thread(self._set_status, f"Queued: {media.title or request.url}")
         except (ValidationErrorDetail, YtDlpError) as exc:
             self.app.call_from_thread(self._set_status, f"Error: {exc}")
         finally:
-            self._cancel_event = None
-            self.app.call_from_thread(self._set_busy, False)
+            self.app.call_from_thread(self._set_composer_busy, False)

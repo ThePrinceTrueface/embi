@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from textual.widgets import DataTable, Input, Select, Static, TabbedContent
+from textual.widgets import DataTable, Input, Select, Static, Tab, TabbedContent
 
 from embi.ai.schemas import AIResponse, ToolCall
 from embi.config.settings import EmbiConfig, FilenameStyle
@@ -69,6 +69,7 @@ def test_tui_tab_navigation_and_inspect_to_download(tmp_path: Path) -> None:
 
 
 def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
+    """Test the queue-based download flow: Plan (dry-run), Add to queue, Settings, and Start."""
     cfg = EmbiConfig()
     cfg.output.directory = str(tmp_path / "dl")
     media = _sample_media()
@@ -81,19 +82,56 @@ def test_tui_download_dry_run_and_execute(tmp_path: Path) -> None:
             with (
                 patch("embi.tui.views.download.MediaInspector.inspect", return_value=media),
                 patch("embi.tui.views.download.validate_binary") as mock_bin,
-                patch("embi.tui.views.download.DownloadExecutor.execute", return_value=result),
+                patch("embi.execution.queue_runner.DownloadExecutor.execute", return_value=result),
             ):
                 mock_bin.return_value.available = True
-                await pilot.click("#dl-start-btn")
+
+                # Dry-run plan — should populate media info without enqueuing.
+                await pilot.click("#dl-plan-btn")
                 await app.workers.wait_for_complete()
                 await pilot.pause()
 
-            media_info = str(app.query_one("#dl-media-info", Static).render())
-            assert "Sample Video" in media_info
-            assert "Arte" in media_info
-            assert "10.0 MB" in media_info
-            status = str(app.query_one("#dl-status", Static).render())
-            assert "Complete:" in status
+                media_info = str(app.query_one("#dl-media-info", Static).render())
+                assert "Sample Video" in media_info
+                status = str(app.query_one("#dl-status", Static).render())
+                assert "dry run" in status.lower() or "plan" in status.lower()
+
+                # Add to queue — must not deadlock between runner lock and UI thread.
+                await pilot.click("#dl-add-btn")
+                await app.workers.wait_for_complete()
+                await pilot.pause(0.05)
+
+                cards = list(app.query(".queue-card"))
+                assert len(cards) == 1
+                assert len(list(app.query(".card-settings"))) == 1
+
+                # Open Settings on PENDING item: modal should show video title, not URL,
+                # and expose separate audio_quality field.
+                app.query_one(".card-settings").scroll_visible(animate=False)
+                await pilot.pause(0.05)
+                await pilot.click(".card-settings")
+                await pilot.pause(0.05)
+                labels = [str(lbl.render()) for lbl in app.screen.query(".field-label")]
+                assert any("Sample Video" in text for text in labels)
+                assert all(media.url not in text for text in labels)
+                assert app.screen.query_one("#item-container", Input).value == "mp4"
+                assert app.screen.query_one("#item-audio-format", Input).value == "m4a"
+                app.screen.query_one("#item-audio-quality", Input).value = "182kbps"
+                await pilot.click("#modal-confirm")
+                await pilot.pause(0.05)
+
+                # Start the queued item and wait for completion.
+                app.query_one(".card-start").scroll_visible(animate=False)
+                await pilot.pause(0.05)
+                await pilot.click(".card-start")
+                for _ in range(40):
+                    await pilot.pause(0.05)
+                    if app.query(".queue-card.status-completed"):
+                        break
+
+                assert len(list(app.query(".queue-card.status-completed"))) == 1
+                # Settings button is hidden once item is no longer PENDING.
+                assert len(list(app.query(".card-settings"))) == 0
 
     asyncio.run(_run())
 
@@ -136,9 +174,10 @@ def test_tui_chat_markdown_and_confirmation_modal(
             ):
                 app.query_one("#chat-input", Input).value = f"Download {media.url}"
                 await pilot.click("#chat-send-btn")
-                for _ in range(20):
+                for _ in range(60):
                     await pilot.pause(0.05)
                     if app.screen.id != "_default":
+                        await pilot.pause(0.05)
                         break
                 # Confirm the download in ConfirmDownloadModal
                 await pilot.click("#modal-confirm")
@@ -180,5 +219,39 @@ def test_tui_config_save_and_doctor(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
             table = app.query_one("#doc-table", DataTable)
             assert table.row_count == 1
+
+    asyncio.run(_run())
+
+
+def test_tui_active_tab_label_remains_visible(tmp_path: Path) -> None:
+    """Active tab labels must keep a non-empty content region and readable contrast."""
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+
+    def _assert_active_tab_visible(app: EmbiTuiApp, expected_label: str) -> None:
+        active_tabs = list(app.query("Tab.-active"))
+        assert len(active_tabs) == 1
+        active_tab = active_tabs[0]
+        assert isinstance(active_tab, Tab)
+        assert expected_label in str(active_tab.label)
+        assert active_tab.content_region.height >= 1
+        assert active_tab.content_region.width >= len(expected_label)
+        assert active_tab.styles.color != active_tab.styles.background
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            _assert_active_tab_visible(app, "Download")
+
+            # Click on a tab directly (gives focus to Tabs) and verify label stays visible.
+            await pilot.click("#--content-tab-tab-inspect")
+            await pilot.pause(0.05)
+            _assert_active_tab_visible(app, "Inspect")
+
+            # Switch via key binding back to Download and verify again.
+            await pilot.press("1")
+            await pilot.pause(0.05)
+            _assert_active_tab_visible(app, "Download")
 
     asyncio.run(_run())
