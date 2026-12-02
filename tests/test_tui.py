@@ -353,3 +353,65 @@ def test_tui_select_controls_and_language_fallback(
             assert 'provider = "gemini"' in saved_text
 
     asyncio.run(_run())
+
+
+def test_tui_config_api_key_stored_in_keyring_not_toml(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """API keys entered in ConfigView go to the OS keyring and are never written to config.toml."""
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+    monkeypatch.delenv("EMBI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+
+    store: dict[str, str] = {}
+    monkeypatch.setattr("embi.config.secrets.get_api_key", lambda provider: store.get(provider))
+    monkeypatch.setattr(
+        "embi.ai.provider.get_api_key", lambda provider: store.get(provider.strip().lower())
+    )
+    monkeypatch.setattr(
+        "embi.tui.views.config.set_api_key",
+        lambda provider, key: store.__setitem__(provider.strip().lower(), key),
+    )
+    monkeypatch.setattr(
+        "embi.tui.views.config.delete_api_key",
+        lambda provider: store.pop(provider.strip().lower(), None) is not None,
+    )
+
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.press("4")
+            await pilot.pause(0.05)
+
+            app.query_one("#cfg-ai-provider", Select).value = "gemini"
+            await pilot.pause(0.05)
+            assert str(app.query_one("#cfg-ai-key-status", Static).render()) == "Not configured"
+
+            app.query_one("#cfg-ai-api-key", Input).value = "super-secret-key"
+            app.query_one("#cfg-save-btn").scroll_visible(animate=False)
+            await pilot.pause(0.05)
+            await pilot.click("#cfg-save-btn")
+            await pilot.pause(0.05)
+
+            assert store.get("gemini") == "super-secret-key"
+            assert app.query_one("#cfg-ai-api-key", Input).value == ""
+            assert (
+                str(app.query_one("#cfg-ai-key-status", Static).render())
+                == "Configured (OS keyring)"
+            )
+            assert "super-secret-key" not in cfg_path.read_text(encoding="utf-8")
+
+            app.query_one("#cfg-ai-key-clear-btn").scroll_visible(animate=False)
+            await pilot.pause(0.05)
+            await pilot.click("#cfg-ai-key-clear-btn")
+            await pilot.pause(0.05)
+
+            assert "gemini" not in store
+            assert str(app.query_one("#cfg-ai-key-status", Static).render()) == "Not configured"
+
+    asyncio.run(_run())

@@ -4,8 +4,9 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, Input, Label, Select, Static, Switch
 
-from embi.ai.provider import get_provider_defaults
+from embi.ai.provider import get_api_key_source, get_provider_defaults
 from embi.config.manager import ConfigError, ConfigManager
+from embi.config.secrets import SecretStorageError, delete_api_key, set_api_key
 from embi.config.settings import EmbiConfig, FilenameStyle
 from embi.planning.models import ThumbnailMode
 from embi.planning.validation import ValidationErrorDetail, validate_output_directory
@@ -170,6 +171,21 @@ class ConfigView(VerticalScroll):
                     yield Input(placeholder="https://...", id="cfg-ai-base-url")
 
             with Horizontal(classes="row"):
+                with Vertical(classes="col"):
+                    yield Label("API key (OS keyring)", classes="field-label")
+                    yield Input(
+                        placeholder="Leave blank to keep existing key",
+                        password=True,
+                        id="cfg-ai-api-key",
+                    )
+                with Vertical(classes="col"):
+                    yield Label("API key status", classes="field-label")
+                    yield Static("Not configured", id="cfg-ai-key-status", classes="status-line")
+                with Vertical(classes="col-last"):
+                    yield Label(" ", classes="field-label")
+                    yield Button("Clear key", id="cfg-ai-key-clear-btn")
+
+            with Horizontal(classes="row"):
                 yield Button("Save", variant="primary", id="cfg-save-btn")
                 yield Button("Reload", id="cfg-reload-btn")
                 yield Button("Reset Defaults", variant="error", id="cfg-reset-btn")
@@ -250,13 +266,32 @@ class ConfigView(VerticalScroll):
             )
             self.query_one("#cfg-ai-model", Input).value = config.ai.model
             self.query_one("#cfg-ai-base-url", Input).value = config.ai.base_url
+            self.query_one("#cfg-ai-api-key", Input).value = ""
+            self._refresh_api_key_status(config.ai.provider)
         finally:
             self._loading_config = False
+
+    def _refresh_api_key_status(self, provider: str) -> None:
+        cleaned = provider.strip().lower()
+        status = self.query_one("#cfg-ai-key-status", Static)
+        if not cleaned:
+            status.update("No provider selected")
+            return
+        source = get_api_key_source(cleaned)
+        if source == "env":
+            status.update("Configured (environment variable)")
+        elif source == "keyring":
+            status.update("Configured (OS keyring)")
+        elif cleaned == "ollama":
+            status.update("Local (no key required)")
+        else:
+            status.update("Not configured")
 
     def on_select_changed(self, event: Select.Changed) -> None:
         if self._loading_config or event.select.id != "cfg-ai-provider":
             return
         provider = str(event.value or "").strip().lower()
+        self._refresh_api_key_status(provider)
         if not provider:
             return
         default_url, default_model = get_provider_defaults(provider)
@@ -274,6 +309,26 @@ class ConfigView(VerticalScroll):
             self._reload_config()
         elif event.button.id == "cfg-reset-btn":
             self.app.push_screen(ConfirmResetModal(), self._on_reset_confirmed)
+        elif event.button.id == "cfg-ai-key-clear-btn":
+            self._clear_api_key()
+
+    def _clear_api_key(self) -> None:
+        status = self.query_one("#cfg-status", Static)
+        provider = str(self.query_one("#cfg-ai-provider", Select).value or "").strip().lower()
+        if not provider:
+            status.update("Select an AI provider before clearing its API key.")
+            return
+        try:
+            removed = delete_api_key(provider)
+        except SecretStorageError as exc:
+            status.update(str(exc))
+            return
+        self.query_one("#cfg-ai-api-key", Input).value = ""
+        self._refresh_api_key_status(provider)
+        if removed:
+            status.update(f"Removed stored API key for '{provider}' from OS keyring.")
+        else:
+            status.update(f"No stored API key in OS keyring for '{provider}'.")
 
     def _save_config(self) -> None:
         status = self.query_one("#cfg-status", Static)
@@ -322,8 +377,19 @@ class ConfigView(VerticalScroll):
         cfg.ai.model = self.query_one("#cfg-ai-model", Input).value.strip()
         cfg.ai.base_url = self.query_one("#cfg-ai-base-url", Input).value.strip()
 
+        api_key_input = self.query_one("#cfg-ai-api-key", Input)
+        api_key_raw = api_key_input.value.strip()
+        if api_key_raw:
+            try:
+                set_api_key(cfg.ai.provider, api_key_raw)
+            except SecretStorageError as exc:
+                status.update(str(exc))
+                return
+            api_key_input.value = ""
+
         saved_path = ConfigManager().save(cfg)
         self.app.refresh_config(cfg)  # type: ignore[attr-defined]
+        self._refresh_api_key_status(cfg.ai.provider)
         status.update(f"Saved configuration to {saved_path}")
 
     def _reload_config(self) -> None:

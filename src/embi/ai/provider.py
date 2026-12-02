@@ -7,6 +7,7 @@ from typing import Any, Protocol
 import httpx
 
 from embi.ai.schemas import AIResponse, ChatMessage, ToolCall, ToolDefinition
+from embi.config.secrets import get_api_key
 from embi.config.settings import AIConfig
 
 
@@ -58,13 +59,26 @@ def get_provider_defaults(provider_name: str) -> tuple[str, str]:
     return _PROVIDER_DEFAULT_BASE_URLS.get(key, ""), _PROVIDER_DEFAULT_MODELS.get(key, "")
 
 
+def get_api_key_source(provider_name: str) -> str | None:
+    """Return where the API key for *provider_name* is configured ('env', 'keyring', or None)."""
+    key = provider_name.strip().lower()
+    if not key:
+        return None
+    env_names = _PROVIDER_API_KEY_ENVS.get(key, ("EMBI_API_KEY", "OPENAI_API_KEY"))
+    if any(bool(os.environ.get(name, "").strip()) for name in env_names):
+        return "env"
+    if get_api_key(key):
+        return "keyring"
+    return None
+
+
 def check_provider_api_key(provider_name: str) -> tuple[bool, tuple[str, ...]]:
-    """Return whether an API key env var is set for the provider, and accepted env var names."""
+    """Return whether an API key is available (env or keyring), and accepted env var names."""
     key = provider_name.strip().lower()
     env_names = _PROVIDER_API_KEY_ENVS.get(key, ("EMBI_API_KEY", "OPENAI_API_KEY"))
     if key == "ollama":
         return True, env_names
-    found = any(bool(os.environ.get(name, "").strip()) for name in env_names)
+    found = get_api_key_source(key) is not None
     return found, env_names
 
 
@@ -74,10 +88,14 @@ def _resolve_api_key(provider_name: str) -> str:
         value = os.environ.get(env_name, "").strip()
         if value:
             return value
+    stored = get_api_key(provider_name)
+    if stored:
+        return stored
     if provider_name == "ollama":
         return "ollama"
     raise AIProviderError(
-        f"Missing API key for provider '{provider_name}'. Set one of: {', '.join(env_names)}."
+        f"Missing API key for provider '{provider_name}'. "
+        f"Set one in Config (OS keyring) or via env: {', '.join(env_names)}."
     )
 
 
