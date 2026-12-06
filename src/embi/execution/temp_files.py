@@ -45,6 +45,30 @@ def is_partial_temp_file(path: Path) -> bool:
     return any(lowered.endswith(suffix) or f"{suffix}-" in lowered for suffix in _TEMP_SUFFIXES)
 
 
+def resolve_unique_destination(dest_path: Path) -> Path:
+    """Return a non-colliding destination path using 'Title (1).ext' numbering."""
+    if not dest_path.exists():
+        return dest_path
+    index = 1
+    while True:
+        candidate = dest_path.with_name(f"{dest_path.stem} ({index}){dest_path.suffix}")
+        if not candidate.exists():
+            return candidate
+        index += 1
+
+
+def apply_companion_rename(
+    dest_path: Path,
+    original_stem: str,
+    renamed_stem: str,
+) -> Path:
+    """Apply a primary file's '(N)' stem suffix to a matching companion file."""
+    if dest_path.name.startswith(f"{original_stem}."):
+        suffix_part = dest_path.name[len(original_stem) :]
+        return dest_path.with_name(f"{renamed_stem}{suffix_part}")
+    return dest_path
+
+
 def format_size(size_bytes: int) -> str:
     """Format a byte count into a compact human-readable string."""
     units = ("B", "KB", "MB", "GB", "TB")

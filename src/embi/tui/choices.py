@@ -85,6 +85,13 @@ FILENAME_STYLE_OPTIONS: list[tuple[str, str]] = [
     ("title_parens", "title_parens"),
 ]
 
+COLLISION_POLICY_OPTIONS: list[tuple[str, str]] = [
+    ("ask (Prompt on collision)", "ask"),
+    ("rename (Auto: Title (1).ext)", "rename"),
+    ("overwrite (Replace existing)", "overwrite"),
+    ("skip (Keep existing)", "skip"),
+]
+
 AI_PROVIDER_OPTIONS: list[tuple[str, str]] = [
     ("(none)", ""),
     ("gemini", "gemini"),

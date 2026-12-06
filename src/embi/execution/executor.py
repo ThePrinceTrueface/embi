@@ -2,8 +2,8 @@
 
 import threading
 
-from embi.config.settings import FilenameStyle
-from embi.execution.ytdlp_adapter import ProgressCallback, YtDlpAdapter
+from embi.config.settings import CollisionPolicy, FilenameStyle
+from embi.execution.ytdlp_adapter import CollisionCallback, ProgressCallback, YtDlpAdapter
 from embi.media.models import NormalizedMedia
 from embi.planning.models import DownloadPlan, DownloadResult
 from embi.planning.validation import validate_plan
@@ -31,22 +31,18 @@ class DownloadExecutor:
         filename_style: FilenameStyle = FilenameStyle.TITLE,
         filename_template: str = "{title}",
         ignore_cookies: bool = False,
+        collision_policy: CollisionPolicy = CollisionPolicy.ASK,
+        collision_callback: CollisionCallback | None = None,
     ) -> DownloadResult:
         """Validate the plan independently and execute the download."""
         validate_plan(plan, media, ffmpeg_available=ffmpeg_available)
-        if ignore_cookies:
-            return self.adapter.download(
-                plan,
-                progress_callback=progress_callback,
-                cancel_event=cancel_event,
-                filename_style=filename_style,
-                filename_template=filename_template,
-                ignore_cookies=True,
-            )
         return self.adapter.download(
             plan,
             progress_callback=progress_callback,
             cancel_event=cancel_event,
             filename_style=filename_style,
             filename_template=filename_template,
+            ignore_cookies=ignore_cookies,
+            collision_policy=collision_policy,
+            collision_callback=collision_callback,
         )

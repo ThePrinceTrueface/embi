@@ -5,14 +5,24 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from textual.widgets import Button, DataTable, Input, Select, Static, Switch, Tab, TabbedContent
+from textual.widgets import (
+    Button,
+    DataTable,
+    Input,
+    Select,
+    Static,
+    Switch,
+    Tab,
+    TabbedContent,
+)
 
 from embi.ai.schemas import AIResponse, ToolCall
-from embi.config.settings import EmbiConfig, FilenameStyle
+from embi.config.settings import CollisionPolicy, EmbiConfig, FilenameStyle
 from embi.diagnostics.doctor import DiagnosticItem, DiagnosticReport
 from embi.media.models import AvailabilityState, NormalizedFormat, NormalizedMedia
 from embi.planning.models import DownloadResult
 from embi.tui.app import EmbiTuiApp
+from embi.tui.modals import CollisionModal
 from embi.tui.splash import SplashScreen
 
 
@@ -560,5 +570,35 @@ def test_tui_startup_cleanup_toast_waits_for_splash_dismiss(tmp_path: Path) -> N
                 await pilot.press("enter")
                 await pilot.pause()
                 mock_notify.assert_called_once()
+
+    asyncio.run(_run())
+
+
+def test_tui_collision_modal_and_remember_default(tmp_path: Path) -> None:
+    src = tmp_path / "staging" / "Video.mp4"
+    src.parent.mkdir(parents=True)
+    src.write_bytes(b"new")
+    dest = tmp_path / "downloads" / "Video.mp4"
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"old")
+    suggested = tmp_path / "downloads" / "Video (1).mp4"
+
+    cfg = EmbiConfig(download_dir=tmp_path)
+    results: list[tuple[CollisionPolicy, bool] | None] = []
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=False)
+        async with app.run_test() as pilot:
+            await app.push_screen(
+                CollisionModal(src, dest, suggested),
+                callback=results.append,
+            )
+            await pilot.pause()
+            assert isinstance(app.screen, CollisionModal)
+
+            await pilot.click("#modal-collision-remember")
+            await pilot.click("#modal-rename")
+            await pilot.pause()
+            assert results == [(CollisionPolicy.RENAME, True)]
 
     asyncio.run(_run())

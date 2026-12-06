@@ -1,5 +1,6 @@
 """Media acquisition and inspection commands."""
 
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -23,7 +24,7 @@ from embi.cli.presentation import (
     render_status,
 )
 from embi.config.manager import ConfigError, ConfigManager
-from embi.config.settings import EmbiConfig
+from embi.config.settings import CollisionPolicy, EmbiConfig
 from embi.execution.executor import DownloadExecutor
 from embi.execution.process import validate_binary
 from embi.execution.ytdlp_adapter import YtDlpError
@@ -258,6 +259,12 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
                 progress_callback=_on_progress,
                 filename_style=config.output.filename_style,
                 filename_template=config.output.filename_template,
+                collision_policy=config.output.collision_policy,
+                collision_callback=(
+                    _prompt_cli_collision
+                    if config.interaction.mode == "interactive" and request.interactive
+                    else None
+                ),
             )
         except ValidationErrorDetail as exc:
             render_error("Plan validation failed.", str(exc))
@@ -379,6 +386,12 @@ def ask_command(
             ffmpeg_available=ffmpeg_ok,
             filename_style=config.output.filename_style,
             filename_template=config.output.filename_template,
+            collision_policy=config.output.collision_policy,
+            collision_callback=(
+                _prompt_cli_collision
+                if config.interaction.mode == "interactive" and not non_interactive
+                else None
+            ),
         )
     except ValidationErrorDetail as exc:
         render_error("Plan validation failed.", str(exc))
@@ -387,6 +400,27 @@ def ask_command(
     render_download_result(result)
     if not result.success:
         raise typer.Exit(code=1)
+
+
+def _prompt_cli_collision(
+    _src_path: Path,
+    existing_dest: Path,
+    suggested_rename: Path,
+) -> CollisionPolicy:
+    answer = (
+        typer.prompt(
+            f"'{existing_dest.name}' already exists: [r] Rename to '{suggested_rename.name}', "
+            "[o] Overwrite, [s] Skip",
+            default="r",
+        )
+        .strip()
+        .lower()
+    )
+    if answer.startswith("o"):
+        return CollisionPolicy.OVERWRITE
+    if answer.startswith("s"):
+        return CollisionPolicy.SKIP
+    return CollisionPolicy.RENAME
 
 
 def _confirm_chat_download(_plan: DownloadPlan, needs_fallback_confirm: bool) -> bool:

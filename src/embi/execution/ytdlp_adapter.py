@@ -9,8 +9,13 @@ from typing import Any
 import yt_dlp
 from yt_dlp.utils import DownloadError, ExtractorError
 
-from embi.config.settings import FilenameStyle
-from embi.execution.temp_files import create_staging_dir, is_partial_temp_file
+from embi.config.settings import CollisionPolicy, FilenameStyle
+from embi.execution.temp_files import (
+    apply_companion_rename,
+    create_staging_dir,
+    is_partial_temp_file,
+    resolve_unique_destination,
+)
 from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, ThumbnailMode
 
 
@@ -23,6 +28,7 @@ class DownloadCancelledError(Exception):
 
 
 ProgressCallback = Callable[[dict[str, Any]], None]
+CollisionCallback = Callable[[Path, Path, Path], CollisionPolicy]
 
 
 def _build_format_selector(plan: DownloadPlan) -> str:
@@ -120,6 +126,8 @@ class YtDlpAdapter:
         filename_style: FilenameStyle = FilenameStyle.TITLE,
         filename_template: str = "{title}",
         ignore_cookies: bool = False,
+        collision_policy: CollisionPolicy = CollisionPolicy.ASK,
+        collision_callback: CollisionCallback | None = None,
     ) -> DownloadResult:
         """Execute a validated DownloadPlan using yt-dlp's Python API."""
         output_dir = Path(plan.output_dir)
@@ -226,13 +234,21 @@ class YtDlpAdapter:
                     if isinstance(filepath, str) and filepath not in recorded_files:
                         recorded_files.append(filepath)
 
-        final_files = self._finalize_staged_files(staging_dir, output_dir, recorded_files)
+        extra_warnings: list[str] = []
+        final_files = self._finalize_staged_files(
+            staging_dir,
+            output_dir,
+            recorded_files,
+            collision_policy=collision_policy,
+            collision_callback=collision_callback,
+            warnings=extra_warnings,
+        )
         shutil.rmtree(staging_dir, ignore_errors=True)
 
         return DownloadResult(
             success=True,
             output_files=final_files,
-            warnings=list(plan.warnings),
+            warnings=[*plan.warnings, *extra_warnings],
         )
 
     @staticmethod
@@ -240,22 +256,87 @@ class YtDlpAdapter:
         staging_dir: Path,
         output_dir: Path,
         recorded_files: list[str],
+        *,
+        collision_policy: CollisionPolicy = CollisionPolicy.ASK,
+        collision_callback: CollisionCallback | None = None,
+        warnings: list[str] | None = None,
     ) -> list[str]:
         """Move completed output files from staging_dir to output_dir."""
         final_files: list[str] = []
-        moved_sources: set[Path] = set()
+        handled_sources: set[Path] = set()
+        stem_decisions: dict[str, tuple[CollisionPolicy, str]] = {}
 
-        def _move_to_output(src_path: Path) -> str:
+        def _record_warning(message: str) -> None:
+            if warnings is not None and message not in warnings:
+                warnings.append(message)
+
+        def _match_companion(dest_path: Path) -> tuple[CollisionPolicy, str] | None:
+            for orig_stem, decision in stem_decisions.items():
+                if dest_path.name.startswith(f"{orig_stem}."):
+                    return decision
+            return None
+
+        def _resolve_and_move(src_path: Path) -> str | None:
             dest_path = output_dir / src_path.name
+            companion = _match_companion(dest_path)
+            if companion is not None:
+                policy, renamed_stem = companion
+                if policy == CollisionPolicy.SKIP:
+                    return None
+                if policy == CollisionPolicy.RENAME:
+                    orig_stem = next(
+                        s for s in stem_decisions if dest_path.name.startswith(f"{s}.")
+                    )
+                    candidate = apply_companion_rename(dest_path, orig_stem, renamed_stem)
+                    target = resolve_unique_destination(candidate)
+                    shutil.move(str(src_path), str(target))
+                    return str(target)
+                if dest_path.exists():
+                    dest_path.unlink()
+                shutil.move(str(src_path), str(dest_path))
+                return str(dest_path)
+
+            if not dest_path.exists():
+                shutil.move(str(src_path), str(dest_path))
+                return str(dest_path)
+
+            action = collision_policy
+            suggested = resolve_unique_destination(dest_path)
+            if action == CollisionPolicy.ASK:
+                if collision_callback is not None:
+                    action = collision_callback(src_path, dest_path, suggested)
+                    if action == CollisionPolicy.ASK:
+                        action = CollisionPolicy.RENAME
+                else:
+                    action = CollisionPolicy.RENAME
+                    _record_warning(
+                        f"File '{dest_path.name}' already exists; renamed to '{suggested.name}'."
+                    )
+
+            if action == CollisionPolicy.SKIP:
+                stem_decisions[src_path.stem] = (CollisionPolicy.SKIP, src_path.stem)
+                _record_warning(
+                    f"Skipped '{dest_path.name}' because a file with that name already exists."
+                )
+                return None
+
+            if action == CollisionPolicy.RENAME:
+                target = resolve_unique_destination(dest_path)
+                shutil.move(str(src_path), str(target))
+                stem_decisions[src_path.stem] = (CollisionPolicy.RENAME, target.stem)
+                return str(target)
+
+            dest_path.unlink()
             shutil.move(str(src_path), str(dest_path))
-            moved_sources.add(src_path)
+            stem_decisions[src_path.stem] = (CollisionPolicy.OVERWRITE, dest_path.stem)
             return str(dest_path)
 
         for raw_path in recorded_files:
             src_path = Path(raw_path)
             if src_path.is_file() and not is_partial_temp_file(src_path):
-                dest_str = _move_to_output(src_path)
-                if dest_str not in final_files:
+                handled_sources.add(src_path)
+                dest_str = _resolve_and_move(src_path)
+                if dest_str is not None and dest_str not in final_files:
                     final_files.append(dest_str)
             elif not src_path.exists():
                 # Preserve mocked filepaths from unit tests without real disk I/O.
@@ -269,11 +350,12 @@ class YtDlpAdapter:
             for staged_file in sorted(staging_dir.rglob("*")):
                 if (
                     staged_file.is_file()
-                    and staged_file not in moved_sources
+                    and staged_file not in handled_sources
                     and not is_partial_temp_file(staged_file)
                 ):
-                    dest_str = _move_to_output(staged_file)
-                    if dest_str not in final_files:
+                    handled_sources.add(staged_file)
+                    dest_str = _resolve_and_move(staged_file)
+                    if dest_str is not None and dest_str not in final_files:
                         final_files.append(dest_str)
 
         return final_files

@@ -11,8 +11,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from embi.config.settings import FilenameStyle
+from embi.config.settings import CollisionPolicy, FilenameStyle
 from embi.execution.executor import DownloadExecutor
+from embi.execution.ytdlp_adapter import CollisionCallback
 from embi.media.models import NormalizedMedia
 from embi.planning.models import DownloadPlan, DownloadResult, MediaRequest, PlanStatus
 
@@ -108,6 +109,8 @@ class DownloadQueueRunner:
         ffmpeg_available: bool = True,
         filename_style: FilenameStyle = FilenameStyle.TITLE,
         filename_template: str = "{title}",
+        collision_policy: CollisionPolicy = CollisionPolicy.ASK,
+        collision_callback: CollisionCallback | None = None,
         cookies: str | None = None,
         on_change: ChangeCallback | None = None,
     ) -> None:
@@ -117,6 +120,8 @@ class DownloadQueueRunner:
         self.ffmpeg_available = ffmpeg_available
         self.filename_style = filename_style
         self.filename_template = filename_template
+        self.collision_policy = collision_policy
+        self.collision_callback = collision_callback
         self.cookies = cookies
         self.on_change = on_change
         self._execute_fn = execute_fn
@@ -476,6 +481,8 @@ class DownloadQueueRunner:
             filename_style=resolved_style,
             filename_template=self.filename_template,
             ignore_cookies=ignore_cookies,
+            collision_policy=self.collision_policy,
+            collision_callback=self.collision_callback,
         )
 
     def _reset_pending(self, item: QueueItem) -> None:

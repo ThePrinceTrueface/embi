@@ -178,6 +178,12 @@ Default output filenames can be configured via `output.filename_style` (or `embi
 - `title_brackets`: `<title> [<channel>].<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
 - `title_parens`: `<title> (<channel>).<ext>` (falls back to `<title>.<ext>` if channel/uploader is unavailable)
 
+Filename collisions when moving finished downloads from Embi's temporary staging folder can be configured via `output.collision_policy` (or `embi setup --only download --collision-policy <policy>`):
+- `ask` (default): prompt to Rename, Overwrite, or Skip (with an option in the TUI modal to remember the choice as default; falls back to `rename` in non-interactive mode)
+- `rename`: automatically rename to `<title> (1).<ext>`, `(2)`, etc. (keeping companion thumbnails/subtitles paired)
+- `overwrite`: replace the existing file
+- `skip`: keep the existing file and skip moving the colliding file
+
 Audio quality can be configured independently from video resolution via `download.audio_quality` (or `embi setup --only download --audio-quality <value>`, default `192kbps`, preferring streams closest to `192kbps` with `182kbps` fallback).
 
 ## Testing & Packaging

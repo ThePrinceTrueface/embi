@@ -405,6 +405,10 @@ ConfirmDownloadModal, ConfirmResetModal, ItemSettingsModal {
     margin-bottom: 1;
 }
 
+#modal-collision-remember {
+    margin-bottom: 1;
+}
+
 #modal-actions {
     height: auto;
     layout: horizontal;

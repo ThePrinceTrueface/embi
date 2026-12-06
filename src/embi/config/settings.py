@@ -16,6 +16,15 @@ class FilenameStyle(StrEnum):
     TITLE_PARENS = "title_parens"
 
 
+class CollisionPolicy(StrEnum):
+    """How Embi handles filename collisions when moving finished downloads."""
+
+    ASK = "ask"
+    RENAME = "rename"
+    OVERWRITE = "overwrite"
+    SKIP = "skip"
+
+
 class ToolsConfig(BaseModel):
     """External tool executable paths."""
 
@@ -72,6 +81,7 @@ class OutputConfig(BaseModel):
     directory: str = "./downloads"
     filename_style: FilenameStyle = FilenameStyle.TITLE
     filename_template: str = "{title}"
+    collision_policy: CollisionPolicy = CollisionPolicy.ASK
 
 
 class AIConfig(BaseModel):

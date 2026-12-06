@@ -4,6 +4,7 @@ import threading
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from embi.config.settings import CollisionPolicy
 from embi.execution.executor import DownloadExecutor
 from embi.execution.temp_files import (
     clear_temp_download_dir,
@@ -262,3 +263,136 @@ def test_temp_files_list_and_clear(tmp_path: Path) -> None:
     assert freed == 10
     assert temp_dir.is_dir()
     assert list_temp_files(temp_dir) == []
+
+
+def test_adapter_download_collision_rename_with_companions(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    output_dir.mkdir(parents=True)
+    (output_dir / "Sample Video.mp4").write_bytes(b"original-video")
+    (output_dir / "Sample Video.webp").write_bytes(b"original-thumb")
+    (output_dir / "Sample Video.fr.srt").write_bytes(b"original-sub")
+
+    temp_dir = tmp_path / "embi_temp"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(
+        update={
+            "thumbnail": True,
+            "thumbnail_mode": ThumbnailMode.SIDECAR,
+            "subtitle_languages": ["fr"],
+            "output_dir": str(output_dir),
+        }
+    )
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        staging_dir = Path(ydl_cls.call_args.args[0]["paths"]["temp"])
+        video_file = staging_dir / "Sample Video.mp4"
+        thumb_file = staging_dir / "Sample Video.webp"
+        sub_file = staging_dir / "Sample Video.fr.srt"
+        video_file.write_bytes(b"new-video")
+        thumb_file.write_bytes(b"new-thumb")
+        sub_file.write_bytes(b"new-sub")
+        return {"requested_downloads": [{"filepath": str(video_file)}]}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        result = YtDlpAdapter(temp_dir=temp_dir).download(
+            plan,
+            collision_policy=CollisionPolicy.RENAME,
+        )
+
+    assert result.success is True
+    assert (output_dir / "Sample Video.mp4").read_bytes() == b"original-video"
+    assert (output_dir / "Sample Video (1).mp4").read_bytes() == b"new-video"
+    assert (output_dir / "Sample Video (1).webp").read_bytes() == b"new-thumb"
+    assert (output_dir / "Sample Video (1).fr.srt").read_bytes() == b"new-sub"
+
+
+def test_adapter_download_collision_overwrite_and_skip(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    output_dir.mkdir(parents=True)
+    existing = output_dir / "Sample Video.mp4"
+    existing.write_bytes(b"old-data")
+
+    temp_dir = tmp_path / "embi_temp"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(update={"output_dir": str(output_dir)})
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        staging_dir = Path(ydl_cls.call_args.args[0]["paths"]["temp"])
+        video_file = staging_dir / "Sample Video.mp4"
+        video_file.write_bytes(b"new-data")
+        return {"requested_downloads": [{"filepath": str(video_file)}]}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        skip_res = YtDlpAdapter(temp_dir=temp_dir).download(
+            plan,
+            collision_policy=CollisionPolicy.SKIP,
+        )
+    assert skip_res.success is True
+    assert skip_res.output_files == []
+    assert existing.read_bytes() == b"old-data"
+    assert any("Skipped" in w for w in skip_res.warnings)
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        overwrite_res = YtDlpAdapter(temp_dir=temp_dir).download(
+            plan,
+            collision_policy=CollisionPolicy.OVERWRITE,
+        )
+    assert overwrite_res.success is True
+    assert existing.read_bytes() == b"new-data"
+
+
+def test_adapter_download_collision_ask_callback_and_fallback(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    output_dir.mkdir(parents=True)
+    (output_dir / "Sample Video.mp4").write_bytes(b"old-data")
+
+    temp_dir = tmp_path / "embi_temp"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(update={"output_dir": str(output_dir)})
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        staging_dir = Path(ydl_cls.call_args.args[0]["paths"]["temp"])
+        video_file = staging_dir / "Sample Video.mp4"
+        video_file.write_bytes(b"callback-data")
+        return {"requested_downloads": [{"filepath": str(video_file)}]}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    calls: list[tuple[str, str]] = []
+
+    def _cb(_src: Path, existing_dest: Path, suggested: Path) -> CollisionPolicy:
+        calls.append((existing_dest.name, suggested.name))
+        return CollisionPolicy.OVERWRITE
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        cb_res = YtDlpAdapter(temp_dir=temp_dir).download(
+            plan,
+            collision_policy=CollisionPolicy.ASK,
+            collision_callback=_cb,
+        )
+    assert cb_res.success is True
+    assert calls == [("Sample Video.mp4", "Sample Video (1).mp4")]
+    assert (output_dir / "Sample Video.mp4").read_bytes() == b"callback-data"
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        fallback_res = YtDlpAdapter(temp_dir=temp_dir).download(
+            plan,
+            collision_policy=CollisionPolicy.ASK,
+            collision_callback=None,
+        )
+    assert fallback_res.success is True
+    assert (output_dir / "Sample Video (1).mp4").read_bytes() == b"callback-data"
+    assert any("already exists; renamed" in w for w in fallback_res.warnings)

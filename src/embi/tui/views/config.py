@@ -7,13 +7,14 @@ from textual.widgets import Button, Input, Label, Select, Static, Switch
 from embi.ai.provider import get_api_key_source, get_provider_defaults
 from embi.config.manager import ConfigError, ConfigManager
 from embi.config.secrets import SecretStorageError, delete_api_key, set_api_key
-from embi.config.settings import EmbiConfig, FilenameStyle
+from embi.config.settings import CollisionPolicy, EmbiConfig, FilenameStyle
 from embi.planning.models import ThumbnailMode
 from embi.planning.validation import ValidationErrorDetail, validate_output_directory
 from embi.tui.choices import (
     AI_PROVIDER_OPTIONS,
     AUDIO_FORMAT_OPTIONS,
     AUDIO_QUALITY_OPTIONS,
+    COLLISION_POLICY_OPTIONS,
     FILENAME_STYLE_OPTIONS,
     LANGUAGE_OPTIONS,
     SUBTITLE_FORMAT_OPTIONS,
@@ -39,13 +40,21 @@ class ConfigView(VerticalScroll):
                 with Vertical(classes="col"):
                     yield Label("Output directory", classes="field-label")
                     yield Input(id="cfg-output-dir")
-                with Vertical(classes="col-last"):
+                with Vertical(classes="col"):
                     yield Label("Filename style", classes="field-label")
                     yield Select(
                         FILENAME_STYLE_OPTIONS,
                         value=FilenameStyle.TITLE.value,
                         allow_blank=False,
                         id="cfg-filename-style",
+                    )
+                with Vertical(classes="col-last"):
+                    yield Label("On file exists", classes="field-label")
+                    yield Select(
+                        COLLISION_POLICY_OPTIONS,
+                        value=CollisionPolicy.ASK.value,
+                        allow_blank=False,
+                        id="cfg-collision-policy",
                     )
 
             yield Label("Download Defaults", classes="section-title")
@@ -202,6 +211,12 @@ class ConfigView(VerticalScroll):
             self.query_one("#cfg-output-dir", Input).value = config.output.directory
             self.query_one("#cfg-filename-style", Select).value = config.output.filename_style.value
             set_select_value(
+                self.query_one("#cfg-collision-policy", Select),
+                COLLISION_POLICY_OPTIONS,
+                config.output.collision_policy.value,
+                default=CollisionPolicy.ASK.value,
+            )
+            set_select_value(
                 self.query_one("#cfg-quality", Select),
                 VIDEO_QUALITY_OPTIONS,
                 config.download.quality,
@@ -343,6 +358,9 @@ class ConfigView(VerticalScroll):
         cfg.output.directory = output_dir
         cfg.output.filename_style = FilenameStyle(
             str(self.query_one("#cfg-filename-style", Select).value)
+        )
+        cfg.output.collision_policy = CollisionPolicy(
+            str(self.query_one("#cfg-collision-policy", Select).value)
         )
         cfg.download.quality = str(self.query_one("#cfg-quality", Select).value)
         cfg.download.container = str(self.query_one("#cfg-container", Select).value).lower()

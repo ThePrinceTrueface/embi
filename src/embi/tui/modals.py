@@ -1,10 +1,14 @@
 """Modal confirmation screens for the Embi AI TUI."""
 
+from pathlib import Path
+
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Label, Select, Static, Switch
+from textual.widgets import Button, Checkbox, Label, Select, Static, Switch
 
+from embi.config.settings import CollisionPolicy
+from embi.execution.temp_files import format_size
 from embi.planning.models import DownloadPlan, MediaMode, MediaRequest, ThumbnailMode
 from embi.tui.choices import (
     AUDIO_FORMAT_OPTIONS,
@@ -93,6 +97,71 @@ class ConfirmResetModal(ModalScreen[bool]):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id == "modal-confirm")
+
+
+class CollisionModal(ModalScreen[tuple[CollisionPolicy, bool]]):
+    """Prompt the user when a finished download collides with an existing file."""
+
+    BINDINGS = [("escape", "skip", "Skip")]
+
+    def __init__(
+        self,
+        src_path: Path,
+        existing_dest: Path,
+        suggested_rename: Path,
+    ) -> None:
+        super().__init__()
+        self.src_path = src_path
+        self.existing_dest = existing_dest
+        self.suggested_rename = suggested_rename
+
+    @staticmethod
+    def _safe_size(path: Path) -> str:
+        try:
+            return format_size(path.stat().st_size) if path.is_file() else "unknown"
+        except OSError:
+            return "unknown"
+
+    def compose(self) -> ComposeResult:
+        body = "\n".join(
+            [
+                f"File        : {self.existing_dest.name}",
+                f"Destination : {self.existing_dest.parent}",
+                f"Existing    : {self._safe_size(self.existing_dest)}",
+                f"New file    : {self._safe_size(self.src_path)}",
+                f"Rename to   : {self.suggested_rename.name}",
+            ]
+        )
+        with Vertical(id="modal-box"):
+            yield Label("File already exists", id="modal-title")
+            yield Static(body, id="modal-body")
+            yield Checkbox(
+                "Remember this choice as default (don't ask again)",
+                value=False,
+                id="modal-collision-remember",
+            )
+            with Horizontal(id="modal-actions"):
+                yield Button("Skip", id="modal-skip")
+                yield Button("Overwrite", variant="error", id="modal-overwrite")
+                yield Button(
+                    f"Rename ({self.suggested_rename.name})",
+                    variant="primary",
+                    id="modal-rename",
+                )
+
+    def _remember(self) -> bool:
+        return self.query_one("#modal-collision-remember", Checkbox).value
+
+    def action_skip(self) -> None:
+        self.dismiss((CollisionPolicy.SKIP, self._remember()))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "modal-overwrite":
+            self.dismiss((CollisionPolicy.OVERWRITE, self._remember()))
+        elif event.button.id == "modal-rename":
+            self.dismiss((CollisionPolicy.RENAME, self._remember()))
+        else:
+            self.dismiss((CollisionPolicy.SKIP, self._remember()))
 
 
 class ItemSettingsModal(ModalScreen[MediaRequest | None]):

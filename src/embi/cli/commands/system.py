@@ -16,7 +16,7 @@ from embi.cli.presentation import (
 )
 from embi.config.manager import ConfigError, ConfigManager
 from embi.config.secrets import SecretStorageError, set_api_key
-from embi.config.settings import EmbiConfig, FilenameStyle
+from embi.config.settings import CollisionPolicy, EmbiConfig, FilenameStyle
 from embi.diagnostics.doctor import run_diagnostics
 from embi.execution.process import resolve_binary_path, validate_binary
 from embi.planning.models import ThumbnailMode
@@ -83,6 +83,7 @@ def _configure_download(
     *,
     output_dir: str | None,
     filename_style: FilenameStyle | None,
+    collision_policy: CollisionPolicy | None,
     quality: str | None,
     audio_quality: str | None,
     container: str | None,
@@ -102,6 +103,9 @@ def _configure_download(
     resolved_output = output_dir if output_dir is not None else config.output.directory
     resolved_filename_style = (
         filename_style if filename_style is not None else config.output.filename_style
+    )
+    resolved_collision_policy = (
+        collision_policy if collision_policy is not None else config.output.collision_policy
     )
     resolved_quality = quality if quality is not None else config.download.quality
     resolved_audio_quality = (
@@ -147,6 +151,19 @@ def _configure_download(
                 render_error(
                     "Invalid filename style.",
                     "Expected one of: title, title_brackets, title_parens.",
+                )
+                raise typer.Exit(code=1) from exc
+        if collision_policy is None:
+            policy_str = typer.prompt(
+                "On file exists (ask, rename, overwrite, skip)",
+                default=resolved_collision_policy.value,
+            )
+            try:
+                resolved_collision_policy = CollisionPolicy(policy_str.strip().lower())
+            except ValueError as exc:
+                render_error(
+                    "Invalid collision policy.",
+                    "Expected one of: ask, rename, overwrite, skip.",
                 )
                 raise typer.Exit(code=1) from exc
         if quality is None:
@@ -233,6 +250,7 @@ def _configure_download(
 
     config.output.directory = resolved_output.strip() or str(validated_dir)
     config.output.filename_style = resolved_filename_style
+    config.output.collision_policy = resolved_collision_policy
     config.download.quality = resolved_quality.strip() or "best-compatible"
     config.download.audio_quality = resolved_audio_quality.strip() or "192kbps"
     config.download.container = resolved_container.strip() or "mp4"
@@ -368,6 +386,13 @@ def setup_command(
             help="Default filename style: title, title_brackets, or title_parens.",
         ),
     ] = None,
+    collision_policy: Annotated[
+        CollisionPolicy | None,
+        typer.Option(
+            "--collision-policy",
+            help="When output file already exists: ask, rename, overwrite, or skip.",
+        ),
+    ] = None,
     quality: str | None = typer.Option(
         None, "--quality", "-q", help="Default video resolution (e.g. best-compatible, 1080p)."
     ),
@@ -484,6 +509,7 @@ def setup_command(
             config,
             output_dir=output_dir,
             filename_style=filename_style,
+            collision_policy=collision_policy,
             quality=quality,
             audio_quality=audio_quality,
             container=container,

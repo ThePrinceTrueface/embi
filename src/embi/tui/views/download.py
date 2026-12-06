@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 from textual import work
 from textual.app import ComposeResult
@@ -12,6 +13,8 @@ from textual.widgets import Button, Input, Label, ProgressBar, Select, Static, S
 
 from embi.cli.arguments import build_media_request
 from embi.cli.presentation import format_download_media_summary, format_plan_size_preview
+from embi.config.manager import ConfigManager
+from embi.config.settings import CollisionPolicy
 from embi.execution.process import validate_binary
 from embi.execution.queue_runner import (
     DownloadQueueRunner,
@@ -34,7 +37,12 @@ from embi.tui.choices import (
     VIDEO_QUALITY_OPTIONS,
     set_select_value,
 )
-from embi.tui.modals import ConfirmDownloadModal, ItemSettingsModal, format_plan_summary
+from embi.tui.modals import (
+    CollisionModal,
+    ConfirmDownloadModal,
+    ItemSettingsModal,
+    format_plan_summary,
+)
 
 
 def _prefs_summary(item: QueueItem) -> str:
@@ -350,6 +358,7 @@ class DownloadView(VerticalScroll):
             ).available
             self._queue.filename_style = cfg.output.filename_style
             self._queue.filename_template = cfg.output.filename_template
+            self._queue.collision_policy = cfg.output.collision_policy
             self._queue.cookies = cfg.download.cookies
 
     def set_url(self, url: str) -> None:
@@ -385,9 +394,41 @@ class DownloadView(VerticalScroll):
             ffmpeg_available=ffmpeg_ok,
             filename_style=cfg.output.filename_style,
             filename_template=cfg.output.filename_template,
+            collision_policy=cfg.output.collision_policy,
+            collision_callback=self._resolve_collision_from_worker,
             cookies=cfg.download.cookies,
             on_change=_on_change,
         )
+
+    def _resolve_collision_from_worker(
+        self,
+        src_path: Path,
+        existing_dest: Path,
+        suggested_rename: Path,
+    ) -> CollisionPolicy:
+        done = threading.Event()
+        choice: list[CollisionPolicy] = [CollisionPolicy.RENAME]
+
+        def _on_dismiss(result: tuple[CollisionPolicy, bool] | None) -> None:
+            if result is not None:
+                policy, remember = result
+                choice[0] = policy
+                if remember and policy != CollisionPolicy.ASK:
+                    cfg = self.app.embi_config.model_copy(deep=True)  # type: ignore[attr-defined]
+                    cfg.output.collision_policy = policy
+                    ConfigManager().save(cfg)
+                    self.app.refresh_config(cfg)  # type: ignore[attr-defined]
+            done.set()
+
+        def _open_modal() -> None:
+            self.app.push_screen(
+                CollisionModal(src_path, existing_dest, suggested_rename),
+                callback=_on_dismiss,
+            )
+
+        self.app.call_from_thread(_open_modal)
+        done.wait()
+        return choice[0]
 
     def _schedule_queue_refresh(self) -> None:
         with self._refresh_lock:
