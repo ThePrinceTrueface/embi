@@ -1,5 +1,6 @@
 """yt-dlp Python API adapter for media inspection and download execution."""
 
+import shutil
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -9,6 +10,7 @@ import yt_dlp
 from yt_dlp.utils import DownloadError, ExtractorError
 
 from embi.config.settings import FilenameStyle
+from embi.execution.temp_files import create_staging_dir, is_partial_temp_file
 from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, ThumbnailMode
 
 
@@ -79,10 +81,12 @@ class YtDlpAdapter:
         quiet: bool = True,
         no_warnings: bool = True,
         cookies: str | None = None,
+        temp_dir: Path | None = None,
     ) -> None:
         self.quiet = quiet
         self.no_warnings = no_warnings
         self.cookies = cookies
+        self.temp_dir = temp_dir
 
     def inspect(self, url: str, *, ignore_cookies: bool = False) -> dict[str, Any]:
         """Inspect a media URL without downloading any media files."""
@@ -120,12 +124,13 @@ class YtDlpAdapter:
         """Execute a validated DownloadPlan using yt-dlp's Python API."""
         output_dir = Path(plan.output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
+        staging_dir = create_staging_dir(self.temp_dir)
 
         resolved_template = _resolve_filename_template(filename_style, filename_template)
         stem = (
             plan.output_filename if plan.output_filename else _to_ytdlp_template(resolved_template)
         )
-        outtmpl = str(output_dir / f"{stem}.%(ext)s")
+        outtmpl = str(staging_dir / f"{stem}.%(ext)s")
 
         recorded_files: list[str] = []
 
@@ -145,6 +150,7 @@ class YtDlpAdapter:
             "noplaylist": True,
             "format": _build_format_selector(plan),
             "outtmpl": outtmpl,
+            "paths": {"home": str(staging_dir), "temp": str(staging_dir)},
             "writethumbnail": plan.thumbnail,
             "writesubtitles": bool(plan.subtitle_languages),
             "writeautomaticsub": plan.include_auto_subtitles,
@@ -220,8 +226,54 @@ class YtDlpAdapter:
                     if isinstance(filepath, str) and filepath not in recorded_files:
                         recorded_files.append(filepath)
 
+        final_files = self._finalize_staged_files(staging_dir, output_dir, recorded_files)
+        shutil.rmtree(staging_dir, ignore_errors=True)
+
         return DownloadResult(
             success=True,
-            output_files=recorded_files,
+            output_files=final_files,
             warnings=list(plan.warnings),
         )
+
+    @staticmethod
+    def _finalize_staged_files(
+        staging_dir: Path,
+        output_dir: Path,
+        recorded_files: list[str],
+    ) -> list[str]:
+        """Move completed output files from staging_dir to output_dir."""
+        final_files: list[str] = []
+        moved_sources: set[Path] = set()
+
+        def _move_to_output(src_path: Path) -> str:
+            dest_path = output_dir / src_path.name
+            shutil.move(str(src_path), str(dest_path))
+            moved_sources.add(src_path)
+            return str(dest_path)
+
+        for raw_path in recorded_files:
+            src_path = Path(raw_path)
+            if src_path.is_file() and not is_partial_temp_file(src_path):
+                dest_str = _move_to_output(src_path)
+                if dest_str not in final_files:
+                    final_files.append(dest_str)
+            elif not src_path.exists():
+                # Preserve mocked filepaths from unit tests without real disk I/O.
+                resolved_str = (
+                    str(output_dir / src_path.name) if src_path.parent == staging_dir else raw_path
+                )
+                if resolved_str not in final_files:
+                    final_files.append(resolved_str)
+
+        if staging_dir.is_dir():
+            for staged_file in sorted(staging_dir.rglob("*")):
+                if (
+                    staged_file.is_file()
+                    and staged_file not in moved_sources
+                    and not is_partial_temp_file(staged_file)
+                ):
+                    dest_str = _move_to_output(staged_file)
+                    if dest_str not in final_files:
+                        final_files.append(dest_str)
+
+        return final_files

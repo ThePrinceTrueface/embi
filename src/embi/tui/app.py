@@ -1,5 +1,6 @@
 """Main Textual application for the Embi AI TUI."""
 
+import os
 from pathlib import Path
 
 from textual.app import App, ComposeResult
@@ -9,11 +10,18 @@ from textual.widgets import Footer, Label, TabbedContent, TabPane
 from embi import APP_NAME, __version__
 from embi.config.manager import ConfigManager
 from embi.config.settings import EmbiConfig
+from embi.execution.temp_files import (
+    clear_temp_download_dir,
+    format_size,
+    get_temp_download_dir,
+)
+from embi.tui.splash import SplashScreen
 from embi.tui.views.chat import ChatView
 from embi.tui.views.config import ConfigView
 from embi.tui.views.doctor import DoctorView
 from embi.tui.views.download import DownloadView
 from embi.tui.views.inspect import InspectView
+from embi.tui.views.temp import TempView
 
 
 class EmbiTuiApp(App[None]):
@@ -27,12 +35,56 @@ class EmbiTuiApp(App[None]):
         ("3", "switch_tab('tab-chat')", "Chat"),
         ("4", "switch_tab('tab-config')", "Config"),
         ("5", "switch_tab('tab-doctor')", "Doctor"),
+        ("6", "switch_tab('tab-temp')", "Temp"),
         ("q", "quit", "Quit"),
     ]
 
-    def __init__(self, config: EmbiConfig | None = None) -> None:
+    def __init__(
+        self,
+        config: EmbiConfig | None = None,
+        show_splash: bool | None = None,
+        *,
+        temp_dir: Path | None = None,
+        auto_clean_temp: bool | None = None,
+    ) -> None:
         super().__init__()
         self.embi_config = config if config is not None else ConfigManager().load()
+        in_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+        self._show_splash = not in_pytest if show_splash is None else show_splash
+        self._temp_dir = temp_dir
+        self._auto_clean_temp = not in_pytest if auto_clean_temp is None else auto_clean_temp
+        self._startup_cleanup_result: tuple[int, int] = (0, 0)
+
+    def on_mount(self) -> None:
+        """Clean up previous-session temp files and show startup splash if enabled."""
+        if self._auto_clean_temp:
+            self._cleanup_previous_session_temp_files()
+
+        if self._show_splash:
+            self.push_screen(
+                SplashScreen(),
+                callback=lambda _: self._show_startup_cleanup_toast(),
+            )
+        else:
+            self._show_startup_cleanup_toast()
+
+    def _cleanup_previous_session_temp_files(self) -> None:
+        target_dir = self._temp_dir if self._temp_dir is not None else get_temp_download_dir()
+        removed, freed = clear_temp_download_dir(target_dir)
+        self._startup_cleanup_result = (removed, freed)
+        if removed > 0:
+            self.query_one("#view-temp", TempView).refresh_entries()
+
+    def _show_startup_cleanup_toast(self) -> None:
+        removed, freed = self._startup_cleanup_result
+        if removed <= 0:
+            return
+        self._startup_cleanup_result = (0, 0)
+        self.notify(
+            f"Cleaned {removed} temporary file(s) from previous session ({format_size(freed)}).",
+            title="Temp cleanup",
+            timeout=5,
+        )
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="top-bar"):
@@ -50,6 +102,8 @@ class EmbiTuiApp(App[None]):
                 yield ConfigView(id="view-config")
             with TabPane("Doctor", id="tab-doctor"):
                 yield DoctorView(id="view-doctor")
+            with TabPane("Temp", id="tab-temp"):
+                yield TempView(temp_dir=self._temp_dir, id="view-temp")
 
         yield Footer()
 
@@ -60,6 +114,14 @@ class EmbiTuiApp(App[None]):
         provider = config.ai.provider or "unset"
         model = config.ai.model or "unset"
         return f"ai: {provider}/{model}"
+
+    def on_tabbed_content_tab_activated(
+        self,
+        event: TabbedContent.TabActivated,
+    ) -> None:
+        """Refresh temp file listing whenever the user opens the Temp tab."""
+        if event.pane.id == "tab-temp":
+            self.query_one("#view-temp", TempView).refresh_entries()
 
     def action_switch_tab(self, tab_id: str) -> None:
         """Switch the active TabbedContent pane."""

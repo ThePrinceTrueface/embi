@@ -1,0 +1,120 @@
+"""Helpers for Embi's isolated temporary download directory."""
+
+from __future__ import annotations
+
+import os
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+from embi.config.manager import get_default_config_path
+
+_TEMP_SUFFIXES: tuple[str, ...] = (".part", ".ytdl", ".temp")
+
+
+@dataclass(frozen=True, slots=True)
+class TempFileEntry:
+    """Metadata for a single file inside Embi's temporary download directory."""
+
+    relative_path: str
+    path: Path
+    size_bytes: int
+
+
+def get_temp_download_dir() -> Path:
+    """Return Embi's dedicated temporary directory for in-progress downloads."""
+    env_override = os.environ.get("EMBI_TEMP_DIR")
+    if env_override:
+        return Path(env_override).expanduser()
+    return get_default_config_path().parent / "temp" / "downloading"
+
+
+def create_staging_dir(temp_dir: Path | None = None) -> Path:
+    """Create and return an isolated per-download staging directory."""
+    base_dir = temp_dir if temp_dir is not None else get_temp_download_dir()
+    base_dir.mkdir(parents=True, exist_ok=True)
+    staging_dir = base_dir / f"job_{uuid4().hex[:12]}"
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    return staging_dir
+
+
+def is_partial_temp_file(path: Path) -> bool:
+    """Return True if the path looks like an incomplete yt-dlp/ffmpeg temp artifact."""
+    lowered = path.name.lower()
+    return any(lowered.endswith(suffix) or f"{suffix}-" in lowered for suffix in _TEMP_SUFFIXES)
+
+
+def format_size(size_bytes: int) -> str:
+    """Format a byte count into a compact human-readable string."""
+    units = ("B", "KB", "MB", "GB", "TB")
+    size = float(max(0, size_bytes))
+    for unit in units:
+        if size < 1024.0 or unit == units[-1]:
+            if unit == "B":
+                return f"{int(size)} B"
+            return f"{size:.1f} {unit}"
+        size /= 1024.0
+    return f"{int(size)} B"  # pragma: no cover
+
+
+def list_temp_files(temp_dir: Path | None = None) -> list[TempFileEntry]:
+    """List all files currently present under Embi's temporary download directory."""
+    base_dir = temp_dir if temp_dir is not None else get_temp_download_dir()
+    if not base_dir.is_dir():
+        return []
+
+    entries: list[TempFileEntry] = []
+    for item in sorted(base_dir.rglob("*")):
+        if not item.is_file():
+            continue
+        try:
+            size_bytes = item.stat().st_size
+        except OSError:
+            size_bytes = 0
+        entries.append(
+            TempFileEntry(
+                relative_path=item.relative_to(base_dir).as_posix(),
+                path=item,
+                size_bytes=size_bytes,
+            )
+        )
+    return entries
+
+
+def get_temp_dir_stats(temp_dir: Path | None = None) -> tuple[int, int]:
+    """Return (file_count, total_size_bytes) for the temporary download directory."""
+    entries = list_temp_files(temp_dir)
+    return len(entries), sum(entry.size_bytes for entry in entries)
+
+
+def clear_temp_download_dir(temp_dir: Path | None = None) -> tuple[int, int]:
+    """Delete all files and subdirectories inside Embi's temporary download directory."""
+    base_dir = temp_dir if temp_dir is not None else get_temp_download_dir()
+    if not base_dir.is_dir():
+        return 0, 0
+
+    removed_files = 0
+    freed_bytes = 0
+
+    for entry in list_temp_files(base_dir):
+        try:
+            entry.path.unlink()
+            removed_files += 1
+            freed_bytes += entry.size_bytes
+        except OSError:
+            continue
+
+    # Remove empty subdirectories deepest-first while preserving base_dir itself.
+    subdirs = sorted(
+        (p for p in base_dir.rglob("*") if p.is_dir()),
+        key=lambda p: len(p.parts),
+        reverse=True,
+    )
+    for subdir in subdirs:
+        try:
+            shutil.rmtree(subdir)
+        except OSError:
+            continue
+
+    return removed_files, freed_bytes

@@ -410,3 +410,85 @@ ConfirmDownloadModal, ConfirmResetModal, ItemSettingsModal {
     layout: horizontal;
     align: right middle;
 }
+
+SplashScreen {
+    background: #0f0f0f;
+}
+
+#splash-center,
+#splash-middle {
+    width: 100%;
+    height: 100%;
+}
+
+#splash-box {
+    width: 72;
+    max-width: 92%;
+    height: auto;
+    background: #181818;
+    border: solid #383838;
+    padding: 2 3;
+    align: center middle;
+}
+
+#splash-logo {
+    width: auto;
+    content-align: center middle;
+    margin-bottom: 1;
+}
+
+#splash-tagline {
+    width: 100%;
+    content-align: center middle;
+    color: #f1f1f1;
+    text-style: bold;
+}
+
+#splash-subtitle {
+    width: 100%;
+    content-align: center middle;
+    color: #aaaaaa;
+    margin-bottom: 1;
+}
+
+#splash-start-btn {
+    width: auto;
+    min-width: 22;
+    margin-bottom: 1;
+    background: #ff0033;
+    color: #ffffff;
+    text-style: bold;
+    border: none;
+}
+
+#splash-start-btn:hover,
+#splash-start-btn:focus {
+    background: #cc0029;
+}
+
+#splash-hint {
+    width: 100%;
+    content-align: center middle;
+    color: #717171;
+}
+
+#temp-path {
+    color: #aaaaaa;
+    margin-bottom: 1;
+}
+
+#temp-actions {
+    height: auto;
+    layout: horizontal;
+    align: left middle;
+}
+
+#temp-summary {
+    width: 1fr;
+    color: #d4d4d4;
+    padding: 0 1;
+}
+
+#temp-table {
+    height: 1fr;
+}

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from textual.widgets import DataTable, Input, Select, Static, Switch, Tab, TabbedContent
+from textual.widgets import Button, DataTable, Input, Select, Static, Switch, Tab, TabbedContent
 
 from embi.ai.schemas import AIResponse, ToolCall
 from embi.config.settings import EmbiConfig, FilenameStyle
@@ -13,6 +13,7 @@ from embi.diagnostics.doctor import DiagnosticItem, DiagnosticReport
 from embi.media.models import AvailabilityState, NormalizedFormat, NormalizedMedia
 from embi.planning.models import DownloadResult
 from embi.tui.app import EmbiTuiApp
+from embi.tui.splash import SplashScreen
 
 
 def _sample_media() -> NormalizedMedia:
@@ -415,5 +416,149 @@ def test_tui_config_api_key_stored_in_keyring_not_toml(
 
             assert "gemini" not in store
             assert str(app.query_one("#cfg-ai-key-status", Static).render()) == "Not configured"
+
+    asyncio.run(_run())
+
+
+def test_tui_splash_screen_renders_and_dismisses_on_button_click(tmp_path: Path) -> None:
+    cfg = EmbiConfig(download_dir=tmp_path)
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=True)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert isinstance(app.screen, SplashScreen)
+            logo_text = str(app.screen.query_one("#splash-logo", Static).render())
+            tagline_text = str(app.screen.query_one("#splash-tagline", Static).render())
+            start_btn = app.screen.query_one("#splash-start-btn", Button)
+            assert "██" in logo_text
+            assert "Embi AI" in tagline_text
+            assert "Open Embi" in str(start_btn.label)
+
+            await pilot.click("#splash-start-btn")
+            await pilot.pause()
+            assert not isinstance(app.screen, SplashScreen)
+
+    asyncio.run(_run())
+
+
+def test_tui_splash_screen_dismisses_on_enter(tmp_path: Path) -> None:
+    cfg = EmbiConfig(download_dir=tmp_path)
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=True)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert isinstance(app.screen, SplashScreen)
+
+            await pilot.press("enter")
+            await pilot.pause()
+            assert not isinstance(app.screen, SplashScreen)
+
+    asyncio.run(_run())
+
+
+def test_tui_temp_tab_lists_and_clears_temp_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    temp_dir = tmp_path / "embi" / "temp" / "downloading"
+    job_dir = temp_dir / "job_abc123"
+    job_dir.mkdir(parents=True)
+    part_file = job_dir / "video.mp4.part"
+    thumb_file = job_dir / "video.webp"
+    part_file.write_bytes(b"12345")
+    thumb_file.write_bytes(b"67890")
+    monkeypatch.setenv("EMBI_TEMP_DIR", str(temp_dir))
+
+    cfg = EmbiConfig(download_dir=tmp_path)
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=False)
+        async with app.run_test() as pilot:
+            await pilot.press("6")
+            await pilot.pause()
+            table = app.query_one("#temp-table", DataTable)
+            clear_btn = app.query_one("#temp-clear-btn", Button)
+            assert table.row_count == 2
+            assert clear_btn.disabled is False
+
+            await pilot.click("#temp-clear-btn")
+            await pilot.pause()
+            assert table.row_count == 0
+            assert clear_btn.disabled is True
+            assert not part_file.exists()
+            assert not thumb_file.exists()
+
+    asyncio.run(_run())
+
+
+def test_tui_startup_cleans_temp_files_and_shows_toast_only_when_detected(
+    tmp_path: Path,
+) -> None:
+    temp_dir = tmp_path / "embi" / "temp" / "downloading"
+    job_dir = temp_dir / "job_prev"
+    job_dir.mkdir(parents=True)
+    leftover = job_dir / "old_video.mp4.part"
+    leftover.write_bytes(b"1234567890")
+
+    cfg = EmbiConfig(download_dir=tmp_path)
+
+    async def _run_with_files() -> None:
+        app = EmbiTuiApp(
+            config=cfg,
+            show_splash=False,
+            temp_dir=temp_dir,
+            auto_clean_temp=True,
+        )
+        with patch.object(app, "notify") as mock_notify:
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                assert not leftover.exists()
+                mock_notify.assert_called_once()
+                msg = mock_notify.call_args.args[0]
+                assert "1 temporary file(s)" in msg
+
+    async def _run_empty() -> None:
+        app = EmbiTuiApp(
+            config=cfg,
+            show_splash=False,
+            temp_dir=temp_dir,
+            auto_clean_temp=True,
+        )
+        with patch.object(app, "notify") as mock_notify:
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                mock_notify.assert_not_called()
+
+    asyncio.run(_run_with_files())
+    asyncio.run(_run_empty())
+
+
+def test_tui_startup_cleanup_toast_waits_for_splash_dismiss(tmp_path: Path) -> None:
+    temp_dir = tmp_path / "embi" / "temp" / "downloading"
+    job_dir = temp_dir / "job_prev"
+    job_dir.mkdir(parents=True)
+    leftover = job_dir / "old.ytdl"
+    leftover.write_bytes(b"abc")
+
+    cfg = EmbiConfig(download_dir=tmp_path)
+
+    async def _run() -> None:
+        app = EmbiTuiApp(
+            config=cfg,
+            show_splash=True,
+            temp_dir=temp_dir,
+            auto_clean_temp=True,
+        )
+        with patch.object(app, "notify") as mock_notify:
+            async with app.run_test() as pilot:
+                await pilot.pause()
+                assert not leftover.exists()
+                mock_notify.assert_not_called()
+
+                await pilot.press("enter")
+                await pilot.pause()
+                mock_notify.assert_called_once()
 
     asyncio.run(_run())

@@ -5,6 +5,11 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from embi.execution.executor import DownloadExecutor
+from embi.execution.temp_files import (
+    clear_temp_download_dir,
+    get_temp_dir_stats,
+    list_temp_files,
+)
 from embi.execution.ytdlp_adapter import YtDlpAdapter
 from embi.media.models import NormalizedFormat, NormalizedMedia
 from embi.planning.models import DownloadPlan, MediaMode, PlanStatus, ThumbnailMode
@@ -48,11 +53,14 @@ def test_executor_downloads_and_reports_files(tmp_path: Path) -> None:
 
     mock_ydl.extract_info.side_effect = _fake_extract
 
+    temp_dir = tmp_path / "embi_temp"
     with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
-        executor = DownloadExecutor(adapter=YtDlpAdapter())
+        executor = DownloadExecutor(adapter=YtDlpAdapter(temp_dir=temp_dir))
         result = executor.execute(plan, media)
 
-    assert ydl_cls.call_args.args[0]["outtmpl"] == str(tmp_path / "%(title)s.%(ext)s")
+    opts = ydl_cls.call_args.args[0]
+    assert Path(opts["outtmpl"]).name == "%(title)s.%(ext)s"
+    assert Path(opts["paths"]["temp"]).parent == temp_dir
     assert result.success is True
     assert result.cancelled is False
     assert out_file in result.output_files
@@ -68,16 +76,19 @@ def test_adapter_download_filename_styles(tmp_path: Path) -> None:
         "requested_downloads": [{"filepath": str(tmp_path / "Test [Arte].mp4")}]
     }
 
+    temp_dir = tmp_path / "embi_temp"
     with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
-        adapter = YtDlpAdapter()
+        adapter = YtDlpAdapter(temp_dir=temp_dir)
         adapter.download(plan, filename_style=FilenameStyle.TITLE_BRACKETS)
-        assert ydl_cls.call_args.args[0]["outtmpl"] == str(
-            tmp_path / "%(title)s%(channel,uploader& [{}]|)s.%(ext)s"
+        assert (
+            Path(ydl_cls.call_args.args[0]["outtmpl"]).name
+            == "%(title)s%(channel,uploader& [{}]|)s.%(ext)s"
         )
 
         adapter.download(plan, filename_style=FilenameStyle.TITLE_PARENS)
-        assert ydl_cls.call_args.args[0]["outtmpl"] == str(
-            tmp_path / "%(title)s%(channel,uploader& ({})|)s.%(ext)s"
+        assert (
+            Path(ydl_cls.call_args.args[0]["outtmpl"]).name
+            == "%(title)s%(channel,uploader& ({})|)s.%(ext)s"
         )
 
 
@@ -190,3 +201,64 @@ def test_adapter_download_attaches_and_ignores_cookies(tmp_path: Path) -> None:
         ignored_opts = ydl_cls.call_args.args[0]
         assert "cookiefile" not in ignored_opts
         assert "http_headers" not in ignored_opts
+
+
+def test_adapter_download_stages_in_temp_and_moves_only_completed_files(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    temp_dir = tmp_path / "embi_temp" / "downloading"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(
+        update={
+            "thumbnail": True,
+            "thumbnail_mode": ThumbnailMode.SIDECAR,
+            "output_dir": str(output_dir),
+        }
+    )
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        staging_dir = Path(ydl_cls.call_args.args[0]["paths"]["temp"])
+        video_file = staging_dir / "Sample Video.mp4"
+        thumb_file = staging_dir / "Sample Video.webp"
+        part_file = staging_dir / "Sample Video.mp4.part"
+        video_file.write_bytes(b"video-data")
+        thumb_file.write_bytes(b"thumb-data")
+        part_file.write_bytes(b"partial-data")
+        return {"requested_downloads": [{"filepath": str(video_file)}]}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        result = YtDlpAdapter(temp_dir=temp_dir).download(plan)
+
+    assert result.success is True
+    final_video = output_dir / "Sample Video.mp4"
+    final_thumb = output_dir / "Sample Video.webp"
+    assert final_video.is_file()
+    assert final_thumb.is_file()
+    assert not (output_dir / "Sample Video.mp4.part").exists()
+    assert str(final_video) in result.output_files
+    assert str(final_thumb) in result.output_files
+    assert list_temp_files(temp_dir) == []
+
+
+def test_temp_files_list_and_clear(tmp_path: Path) -> None:
+    temp_dir = tmp_path / "temp" / "downloading"
+    job_dir = temp_dir / "job_001"
+    job_dir.mkdir(parents=True)
+    f1 = job_dir / "part1.mp4.part"
+    f2 = temp_dir / "orphan.ytdl"
+    f1.write_bytes(b"abcd")
+    f2.write_bytes(b"123456")
+
+    count, total_bytes = get_temp_dir_stats(temp_dir)
+    assert count == 2
+    assert total_bytes == 10
+
+    removed, freed = clear_temp_download_dir(temp_dir)
+    assert removed == 2
+    assert freed == 10
+    assert temp_dir.is_dir()
+    assert list_temp_files(temp_dir) == []
