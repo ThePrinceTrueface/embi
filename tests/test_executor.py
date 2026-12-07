@@ -396,3 +396,66 @@ def test_adapter_download_collision_ask_callback_and_fallback(tmp_path: Path) ->
     assert fallback_res.success is True
     assert (output_dir / "Sample Video (1).mp4").read_bytes() == b"callback-data"
     assert any("already exists; renamed" in w for w in fallback_res.warnings)
+
+
+def test_adapter_download_reports_postprocessor_and_finalizing_stages(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    output_dir.mkdir(parents=True)
+    temp_dir = tmp_path / "embi_temp"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(update={"output_dir": str(output_dir)})
+
+    events: list[dict[str, object]] = []
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        opts = ydl_cls.call_args.args[0]
+        for hook in opts["progress_hooks"]:
+            hook({"status": "finished", "filename": str(output_dir / "Test.mp4")})
+        for pp_hook in opts["postprocessor_hooks"]:
+            pp_hook({"status": "started", "postprocessor": "Merger"})
+            pp_hook({"status": "started", "postprocessor": "FFmpegExtractAudio"})
+            pp_hook({"status": "started", "postprocessor": "EmbedThumbnail"})
+            pp_hook({"status": "finished", "postprocessor": "EmbedThumbnail"})
+        return {"requested_downloads": []}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        res = YtDlpAdapter(temp_dir=temp_dir).download(
+            plan,
+            progress_callback=lambda s: events.append(dict(s)),
+        )
+
+    assert res.success is True
+    stages = [e.get("stage") for e in events if e.get("status") == "postprocessing"]
+    assert stages == [
+        "Merging streams",
+        "Converting audio",
+        "Embedding thumbnail",
+        "Post-processing",
+        "Finalizing files",
+    ]
+
+
+def test_adapter_postprocessor_hook_supports_cancellation(tmp_path: Path) -> None:
+    _, plan = _sample_media_and_plan(tmp_path)
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        for hook in ydl_cls.call_args.args[0]["postprocessor_hooks"]:
+            hook({"status": "started", "postprocessor": "Merger"})
+        return {}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        res = YtDlpAdapter().download(plan, cancel_event=cancel_event)
+
+    assert res.success is False
+    assert res.cancelled is True

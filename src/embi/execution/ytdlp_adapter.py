@@ -64,6 +64,36 @@ def _to_ytdlp_template(template: str) -> str:
     )
 
 
+_POSTPROCESSOR_STAGE_LABELS: dict[str, str] = {
+    "Merger": "Merging streams",
+    "FFmpegMerger": "Merging streams",
+    "FFmpegExtractAudio": "Converting audio",
+    "EmbedThumbnail": "Embedding thumbnail",
+    "FFmpegThumbnailsConvertor": "Converting thumbnail",
+    "FFmpegSubtitlesConvertor": "Converting subtitles",
+    "FFmpegEmbedSubtitle": "Embedding subtitles",
+    "FFmpegVideoConvertor": "Converting video",
+    "FFmpegVideoRemuxer": "Remuxing video",
+    "FFmpegMetadata": "Writing metadata",
+    "FixupM3u8": "Fixing media container",
+    "FixupTimestamp": "Fixing media container",
+    "FixupDuration": "Fixing media container",
+    "FixupStretched": "Fixing media container",
+    "FixupDuplicateMoov": "Fixing media container",
+    "MoveFilesAfterDownload": "Moving files",
+}
+
+
+def _describe_postprocessor(postprocessor: str, pp_status: str) -> str:
+    """Return a concise human-readable label for a yt-dlp postprocessor step."""
+    if pp_status == "finished":
+        return "Post-processing"
+    label = _POSTPROCESSOR_STAGE_LABELS.get(postprocessor)
+    if label is not None:
+        return label
+    return f"Post-processing ({postprocessor})" if postprocessor else "Post-processing"
+
+
 def _apply_cookies(options: dict[str, Any], cookies: str | None) -> None:
     """Attach a cookies file path or raw Cookie header string to yt-dlp options."""
     if not cookies or not cookies.strip():
@@ -153,6 +183,21 @@ class YtDlpAdapter:
                 if isinstance(filename, str) and filename not in recorded_files:
                     recorded_files.append(filename)
 
+        def _postprocessor_hook(status: dict[str, Any]) -> None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelledError("Download cancelled.")
+            if progress_callback is not None:
+                pp_status = str(status.get("status") or "")
+                postprocessor = str(status.get("postprocessor") or "")
+                progress_callback(
+                    {
+                        "status": "postprocessing",
+                        "postprocessor_status": pp_status,
+                        "postprocessor": postprocessor,
+                        "stage": _describe_postprocessor(postprocessor, pp_status),
+                    }
+                )
+
         options: dict[str, Any] = {
             "quiet": self.quiet,
             "no_warnings": self.no_warnings,
@@ -164,6 +209,7 @@ class YtDlpAdapter:
             "writesubtitles": bool(plan.subtitle_languages),
             "writeautomaticsub": plan.include_auto_subtitles,
             "progress_hooks": [_progress_hook],
+            "postprocessor_hooks": [_postprocessor_hook],
         }
         if not ignore_cookies:
             _apply_cookies(options, self.cookies)
@@ -234,6 +280,16 @@ class YtDlpAdapter:
                     filepath = entry.get("filepath")
                     if isinstance(filepath, str) and filepath not in recorded_files:
                         recorded_files.append(filepath)
+
+        if progress_callback is not None:
+            progress_callback(
+                {
+                    "status": "postprocessing",
+                    "postprocessor_status": "started",
+                    "postprocessor": "FinalizeFiles",
+                    "stage": "Finalizing files",
+                }
+            )
 
         extra_warnings: list[str] = []
         final_files = self._finalize_staged_files(
