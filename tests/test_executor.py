@@ -459,3 +459,41 @@ def test_adapter_postprocessor_hook_supports_cancellation(tmp_path: Path) -> Non
 
     assert res.success is False
     assert res.cancelled is True
+
+
+def test_adapter_finalize_move_error_preserves_staging_and_returns_failure(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    output_dir.mkdir(parents=True)
+    temp_dir = tmp_path / "embi_temp"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(update={"output_dir": str(output_dir)})
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+    staged_paths: list[Path] = []
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        staging_dir = Path(ydl_cls.call_args.args[0]["paths"]["temp"])
+        video_file = staging_dir / "Test.mp4"
+        video_file.write_bytes(b"downloaded-payload")
+        staged_paths.append(video_file)
+        return {"requested_downloads": [{"filepath": str(video_file)}]}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with (
+        patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls,
+        patch(
+            "embi.execution.ytdlp_adapter.shutil.move",
+            side_effect=OSError("No space left on device"),
+        ),
+    ):
+        res = YtDlpAdapter(temp_dir=temp_dir).download(plan, staging_job_id="job_move_err")
+
+    assert res.success is False
+    assert res.cancelled is False
+    assert res.error is not None
+    assert "Failed to move downloaded file(s) to output directory" in res.error
+    assert "No space left on device" in res.error
+    assert len(staged_paths) == 1
+    assert staged_paths[0].exists()

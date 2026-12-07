@@ -292,14 +292,22 @@ class YtDlpAdapter:
             )
 
         extra_warnings: list[str] = []
-        final_files = self._finalize_staged_files(
-            staging_dir,
-            output_dir,
-            recorded_files,
-            collision_policy=collision_policy,
-            collision_callback=collision_callback,
-            warnings=extra_warnings,
-        )
+        try:
+            final_files = self._finalize_staged_files(
+                staging_dir,
+                output_dir,
+                recorded_files,
+                collision_policy=collision_policy,
+                collision_callback=collision_callback,
+                warnings=extra_warnings,
+            )
+        except (OSError, shutil.Error) as exc:
+            return DownloadResult(
+                success=False,
+                output_files=recorded_files,
+                warnings=[*plan.warnings, *extra_warnings],
+                error=f"Failed to move downloaded file(s) to output directory: {exc}",
+            )
         shutil.rmtree(staging_dir, ignore_errors=True)
 
         return DownloadResult(
