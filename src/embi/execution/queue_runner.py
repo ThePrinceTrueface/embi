@@ -13,6 +13,7 @@ from typing import Any
 
 from embi.config.settings import CollisionPolicy, FilenameStyle
 from embi.execution.executor import DownloadExecutor
+from embi.execution.queue_cache import QueueCacheStore
 from embi.execution.ytdlp_adapter import CollisionCallback
 from embi.media.models import NormalizedMedia
 from embi.planning.models import DownloadPlan, DownloadResult, MediaRequest, PlanStatus
@@ -113,6 +114,7 @@ class DownloadQueueRunner:
         collision_callback: CollisionCallback | None = None,
         cookies: str | None = None,
         on_change: ChangeCallback | None = None,
+        cache_store: QueueCacheStore | None = None,
     ) -> None:
         if not 1 <= max_parallel <= 5:
             raise ValueError("max_parallel must be between 1 and 5 inclusive.")
@@ -124,6 +126,7 @@ class DownloadQueueRunner:
         self.collision_callback = collision_callback
         self.cookies = cookies
         self.on_change = on_change
+        self._cache_store = cache_store
         self._execute_fn = execute_fn
         self._lock = threading.RLock()
         self._items: dict[str, QueueItem] = {}
@@ -134,6 +137,8 @@ class DownloadQueueRunner:
         # Pool sized to the hard ceiling; scheduling still respects max_parallel.
         self._executor = ThreadPoolExecutor(max_workers=5)
         self._closed = False
+        if self._cache_store is not None:
+            self.restore_items(self._cache_store.load())
 
     def set_max_parallel(self, max_parallel: int) -> None:
         """Update the active parallelism ceiling (1-5) without dropping queued items."""
@@ -178,8 +183,23 @@ class DownloadQueueRunner:
             )
             self._items[item.id] = item
             self._order.append(item.id)
+            self._persist_locked()
         self._notify()
         return item
+
+    def restore_items(self, items: list[QueueItem]) -> None:
+        """Restore previously cached non-completed items into the queue without notifying."""
+        with self._lock:
+            self._ensure_open()
+            for item in items:
+                if item.status == QueueItemStatus.COMPLETED:
+                    continue
+                if item.id in self._items:
+                    continue
+                if any(existing.url == item.url for existing in self._items.values()):
+                    continue
+                self._items[item.id] = item
+                self._order.append(item.id)
 
     def update_pending(
         self,
@@ -198,6 +218,7 @@ class DownloadQueueRunner:
             item.request = request.model_copy(deep=True)
             item.plan = plan.model_copy(deep=True)
             item.error = None
+            self._persist_locked()
         self._notify()
         return item
 
@@ -216,6 +237,7 @@ class DownloadQueueRunner:
                 self._schedule_locked()
             else:
                 raise QueueError(f"Cannot start item in status {item.status.value}.")
+            self._persist_locked()
         self._notify()
 
     def start_all(self) -> None:
@@ -226,6 +248,7 @@ class DownloadQueueRunner:
                     item.start_requested = True
                     item.error = None
             self._schedule_locked()
+            self._persist_locked()
         self._notify()
 
     def pause(self, item_id: str) -> None:
@@ -238,6 +261,7 @@ class DownloadQueueRunner:
             event = self._cancel_events.get(item_id)
             if event is not None:
                 event.set()
+            self._persist_locked()
         self._notify()
 
     def resume(self, item_id: str) -> None:
@@ -260,6 +284,7 @@ class DownloadQueueRunner:
                     event.set()
             else:
                 raise QueueError("Cancel is only available for running or paused items.")
+            self._persist_locked()
         self._notify()
 
     def remove(self, item_id: str) -> None:
@@ -278,6 +303,7 @@ class DownloadQueueRunner:
             else:
                 self._drop_item(item_id)
                 self._schedule_locked()
+            self._persist_locked()
         self._notify()
 
     def clear_completed(self) -> None:
@@ -290,6 +316,8 @@ class DownloadQueueRunner:
             ]
             for item_id in removable:
                 self._drop_item(item_id)
+            if removable:
+                self._persist_locked()
         if removable:
             self._notify()
 
@@ -297,6 +325,7 @@ class DownloadQueueRunner:
         """Stop accepting work and shut down the worker pool."""
         with self._lock:
             self._closed = True
+            self._persist_locked()
             for event in self._cancel_events.values():
                 event.set()
         self._executor.shutdown(wait=wait, cancel_futures=True)
@@ -448,6 +477,7 @@ class DownloadQueueRunner:
                 item.start_requested = False
 
             self._schedule_locked()
+            self._persist_locked()
         self._notify()
 
     def _execute(
@@ -494,6 +524,12 @@ class DownloadQueueRunner:
         item.result = None
         item.error = None
         item.artifact_paths = []
+
+    def _persist_locked(self) -> None:
+        if self._cache_store is None:
+            return
+        items = [self._items[item_id] for item_id in self._order if item_id in self._items]
+        self._cache_store.save(items)
 
     def _drop_item(self, item_id: str) -> None:
         self._items.pop(item_id, None)

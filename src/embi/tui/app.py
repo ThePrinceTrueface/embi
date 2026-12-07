@@ -46,6 +46,8 @@ class EmbiTuiApp(App[None]):
         *,
         temp_dir: Path | None = None,
         auto_clean_temp: bool | None = None,
+        queue_cache_path: Path | None = None,
+        persist_queue: bool | None = None,
     ) -> None:
         super().__init__()
         self.embi_config = config if config is not None else ConfigManager().load()
@@ -53,6 +55,11 @@ class EmbiTuiApp(App[None]):
         self._show_splash = not in_pytest if show_splash is None else show_splash
         self._temp_dir = temp_dir
         self._auto_clean_temp = not in_pytest if auto_clean_temp is None else auto_clean_temp
+        self._queue_cache_path = queue_cache_path
+        if persist_queue is None:
+            self._persist_queue = queue_cache_path is not None or not in_pytest
+        else:
+            self._persist_queue = persist_queue
         self._startup_cleanup_result: tuple[int, int] = (0, 0)
 
     def on_mount(self) -> None:
@@ -93,7 +100,11 @@ class EmbiTuiApp(App[None]):
 
         with TabbedContent(initial="tab-download", id="main-tabs"):
             with TabPane("Download", id="tab-download"):
-                yield DownloadView(id="view-download")
+                yield DownloadView(
+                    queue_cache_path=self._queue_cache_path,
+                    persist_queue=self._persist_queue,
+                    id="view-download",
+                )
             with TabPane("Inspect", id="tab-inspect"):
                 yield InspectView(id="view-inspect")
             with TabPane("Chat", id="tab-chat"):

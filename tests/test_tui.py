@@ -646,3 +646,123 @@ def test_tui_queue_card_copy_url_available_across_statuses(tmp_path: Path) -> No
                 mock_copy.assert_called_once_with(media.url)
 
     asyncio.run(_run())
+
+
+def test_tui_persists_non_completed_queue_across_restarts(tmp_path: Path) -> None:
+    """Non-completed queue items must be restored on TUI restart without re-inspecting."""
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path)
+    cache_path = tmp_path / "queue_cache.json"
+
+    media_done = _sample_media()
+    media_done.id = "vid-done"
+    media_done.title = "Completed Video"
+    media_done.url = "https://youtube.com/watch?v=done"
+
+    media_pending = _sample_media()
+    media_pending.id = "vid-pending"
+    media_pending.title = "Pending Video"
+    media_pending.url = "https://youtube.com/watch?v=pending"
+
+    plan_done = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media_done.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="22",
+        output_dir=str(tmp_path),
+    )
+    plan_pending = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media_pending.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="22",
+        output_dir=str(tmp_path),
+    )
+    req_done = MediaRequest(url=media_done.url, output_dir=str(tmp_path), auto=True)
+    req_pending = MediaRequest(url=media_pending.url, output_dir=str(tmp_path), auto=True)
+
+    async def _run() -> None:
+        app1 = EmbiTuiApp(config=cfg, show_splash=False, queue_cache_path=cache_path)
+        result = DownloadResult(success=True, output_files=[str(tmp_path / "done.mp4")])
+        with patch("embi.execution.queue_runner.DownloadExecutor.execute", return_value=result):
+            async with app1.run_test() as pilot:
+                dl_view = app1.query_one("#view-download")
+                runner = dl_view._ensure_queue()  # type: ignore[attr-defined]
+                done_item = runner.add(request=req_done, media=media_done, plan=plan_done)
+                runner.add(request=req_pending, media=media_pending, plan=plan_pending)
+                runner.start(done_item.id)
+                for _ in range(30):
+                    await pilot.pause(0.05)
+                    if app1.query(".queue-card.status-completed"):
+                        break
+                assert len(list(app1.query(".queue-card.status-completed"))) == 1
+
+        app2 = EmbiTuiApp(config=cfg, show_splash=False, queue_cache_path=cache_path)
+        with patch(
+            "embi.media.inspector.MediaInspector.inspect",
+            side_effect=AssertionError("Cache restore must not call MediaInspector.inspect"),
+        ):
+            async with app2.run_test() as pilot:
+                await pilot.pause()
+                cards = list(app2.query("#dl-queue-list QueueItemCard"))
+                assert len(cards) == 1
+                title = str(cards[0].query_one(".queue-card-title", Static).render())
+                assert title == "Pending Video"
+
+    asyncio.run(_run())
+
+
+def test_tui_collision_modal_is_centered_modal(tmp_path: Path) -> None:
+    """CollisionModal must use centered modal styling and dismiss cleanly."""
+    from embi.config.settings import CollisionPolicy
+    from embi.tui.modals import CollisionModal
+
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path)
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=False)
+        results: list[tuple[CollisionPolicy, bool] | None] = []
+        async with app.run_test() as pilot:
+            modal = CollisionModal(
+                tmp_path / "staging" / "video.mp4",
+                tmp_path / "video.mp4",
+                tmp_path / "video (1).mp4",
+            )
+            app.push_screen(modal, callback=results.append)
+            await pilot.pause()
+
+            assert modal.styles.align == ("center", "middle")
+            assert modal.styles.background.a < 1.0
+            await pilot.click("#modal-rename")
+            await pilot.pause()
+            assert results == [(CollisionPolicy.RENAME, False)]
+
+    asyncio.run(_run())
+
+
+def test_tui_splash_screen_is_centered(tmp_path: Path) -> None:
+    """SplashScreen must center #splash-box both horizontally and vertically."""
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path)
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=True)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            screen = app.screen
+            box = screen.query_one("#splash-box")
+            screen_region = screen.region
+            box_region = box.region
+            left_margin = box_region.x - screen_region.x
+            right_margin = (screen_region.x + screen_region.width) - (
+                box_region.x + box_region.width
+            )
+            top_margin = box_region.y - screen_region.y
+            bottom_margin = (screen_region.y + screen_region.height) - (
+                box_region.y + box_region.height
+            )
+            assert abs(left_margin - right_margin) <= 1
+            assert abs(top_margin - bottom_margin) <= 1
+
+    asyncio.run(_run())

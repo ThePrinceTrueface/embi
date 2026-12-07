@@ -16,6 +16,7 @@ from embi.cli.presentation import format_download_media_summary, format_plan_siz
 from embi.config.manager import ConfigManager
 from embi.config.settings import CollisionPolicy
 from embi.execution.process import validate_binary
+from embi.execution.queue_cache import QueueCacheStore
 from embi.execution.queue_runner import (
     DownloadQueueRunner,
     QueueError,
@@ -156,9 +157,17 @@ class QueueItemCard(Vertical):
 class DownloadView(VerticalScroll):
     """Composer + parallel download queue for Embi's deterministic pipeline."""
 
-    def __init__(self, **kwargs: object) -> None:
+    def __init__(
+        self,
+        *,
+        queue_cache_path: Path | None = None,
+        persist_queue: bool = True,
+        **kwargs: object,
+    ) -> None:
         super().__init__(**kwargs)
         self._composer_busy = False
+        self._queue_cache_path = queue_cache_path
+        self._persist_queue = persist_queue
         self._queue: DownloadQueueRunner | None = None
         self._refresh_lock = threading.Lock()
         self._refresh_pending = False
@@ -391,6 +400,8 @@ class DownloadView(VerticalScroll):
         def _on_change() -> None:
             self._schedule_queue_refresh()
 
+        cache_store = QueueCacheStore(self._queue_cache_path) if self._persist_queue else None
+
         self._queue = DownloadQueueRunner(
             max_parallel=cfg.download.max_parallel,
             ffmpeg_available=ffmpeg_ok,
@@ -400,6 +411,7 @@ class DownloadView(VerticalScroll):
             collision_callback=self._resolve_collision_from_worker,
             cookies=cfg.download.cookies,
             on_change=_on_change,
+            cache_store=cache_store,
         )
 
     def _resolve_collision_from_worker(

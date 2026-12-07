@@ -369,7 +369,7 @@ ProgressBar > .bar--complete {
 }
 
 /* Modals */
-ConfirmDownloadModal, ConfirmResetModal, ItemSettingsModal {
+ConfirmDownloadModal, ConfirmResetModal, CollisionModal, ItemSettingsModal {
     align: center middle;
     background: rgba(15, 15, 15, 0.85);
 }
@@ -416,6 +416,7 @@ ConfirmDownloadModal, ConfirmResetModal, ItemSettingsModal {
 }
 
 SplashScreen {
+    align: center middle;
     background: #0f0f0f;
 }
 
@@ -423,6 +424,7 @@ SplashScreen {
 #splash-middle {
     width: 100%;
     height: 100%;
+    align: center middle;
 }
 
 #splash-box {
