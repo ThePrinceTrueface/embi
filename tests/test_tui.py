@@ -713,12 +713,15 @@ def test_tui_persists_non_completed_queue_across_restarts(tmp_path: Path) -> Non
 
 
 def test_tui_collision_modal_is_centered_modal(tmp_path: Path) -> None:
-    """CollisionModal must use centered modal styling and dismiss cleanly."""
+    """CollisionModal must center cleanly, use a Switch toggle, and keep Rename compact."""
+    from textual.widgets import Button, Switch
+
     from embi.config.settings import CollisionPolicy
     from embi.tui.modals import CollisionModal
 
     cfg = EmbiConfig()
     cfg.output.directory = str(tmp_path)
+    long_name = "A" * 100 + " (1).mp4"
 
     async def _run() -> None:
         app = EmbiTuiApp(config=cfg, show_splash=False)
@@ -726,17 +729,24 @@ def test_tui_collision_modal_is_centered_modal(tmp_path: Path) -> None:
         async with app.run_test() as pilot:
             modal = CollisionModal(
                 tmp_path / "staging" / "video.mp4",
-                tmp_path / "video.mp4",
-                tmp_path / "video (1).mp4",
+                tmp_path / ("A" * 100 + ".mp4"),
+                tmp_path / long_name,
             )
             app.push_screen(modal, callback=results.append)
             await pilot.pause()
 
             assert modal.styles.align == ("center", "middle")
             assert modal.styles.background.a < 1.0
+            remember_switch = modal.query_one("#modal-collision-remember", Switch)
+            assert remember_switch.value is False
+            rename_btn = modal.query_one("#modal-rename", Button)
+            assert str(rename_btn.label) == "Rename (auto)"
+
+            remember_switch.toggle()
+            await pilot.pause()
             await pilot.click("#modal-rename")
             await pilot.pause()
-            assert results == [(CollisionPolicy.RENAME, False)]
+            assert results == [(CollisionPolicy.RENAME, True)]
 
     asyncio.run(_run())
 

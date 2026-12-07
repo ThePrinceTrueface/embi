@@ -5,7 +5,7 @@ from pathlib import Path
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Label, Select, Static, Switch
+from textual.widgets import Button, Label, Select, Static, Switch
 
 from embi.config.settings import CollisionPolicy
 from embi.execution.temp_files import format_size
@@ -135,22 +135,23 @@ class CollisionModal(ModalScreen[tuple[CollisionPolicy, bool]]):
         with Vertical(id="modal-box"):
             yield Label("File already exists", id="modal-title")
             yield Static(body, id="modal-body")
-            yield Checkbox(
-                "Remember this choice as default (don't ask again)",
-                value=False,
-                id="modal-collision-remember",
-            )
+            with Horizontal(classes="switch-row", id="modal-collision-remember-row"):
+                yield Switch(value=False, id="modal-collision-remember")
+                yield Label(
+                    "Remember this choice as default (don't ask again)",
+                    classes="switch-label",
+                )
             with Horizontal(id="modal-actions"):
                 yield Button("Skip", id="modal-skip")
                 yield Button("Overwrite", variant="error", id="modal-overwrite")
                 yield Button(
-                    f"Rename ({self.suggested_rename.name})",
+                    "Rename (auto)",
                     variant="primary",
                     id="modal-rename",
                 )
 
     def _remember(self) -> bool:
-        return self.query_one("#modal-collision-remember", Checkbox).value
+        return self.query_one("#modal-collision-remember", Switch).value
 
     def action_skip(self) -> None:
         self.dismiss((CollisionPolicy.SKIP, self._remember()))

@@ -405,7 +405,7 @@ ConfirmDownloadModal, ConfirmResetModal, CollisionModal, ItemSettingsModal {
     margin-bottom: 1;
 }
 
-#modal-collision-remember {
+#modal-collision-remember-row {
     margin-bottom: 1;
 }
 
