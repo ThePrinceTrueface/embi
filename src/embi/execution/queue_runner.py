@@ -14,6 +14,7 @@ from typing import Any
 from embi.config.settings import CollisionPolicy, FilenameStyle
 from embi.execution.executor import DownloadExecutor
 from embi.execution.queue_cache import QueueCacheStore
+from embi.execution.temp_files import remove_staging_dir
 from embi.execution.ytdlp_adapter import CollisionCallback
 from embi.media.models import NormalizedMedia
 from embi.planning.models import DownloadPlan, DownloadResult, MediaRequest, PlanStatus
@@ -268,6 +269,36 @@ class DownloadQueueRunner:
         """Alias for start() on a paused item."""
         self.start(item_id)
 
+    def retry(self, item_id: str) -> None:
+        """Re-queue a FAILED (or PAUSED) item while keeping staged/partial files to resume."""
+        with self._lock:
+            item = self._require(item_id)
+            if item.status not in {QueueItemStatus.FAILED, QueueItemStatus.PAUSED}:
+                raise QueueError("Retry is only available for failed or paused items.")
+            item.status = QueueItemStatus.PENDING
+            item.start_requested = True
+            item.error = None
+            item.result = None
+            self._schedule_locked()
+            self._persist_locked()
+        self._notify()
+
+    def restart(self, item_id: str) -> None:
+        """Delete staged/partial files for an item and restart its download from scratch."""
+        with self._lock:
+            item = self._require(item_id)
+            if item.status == QueueItemStatus.RUNNING:
+                raise QueueError("Cannot restart a running item; cancel or pause it first.")
+            if item.status == QueueItemStatus.COMPLETED:
+                raise QueueError("Cannot restart an already completed item.")
+            delete_item_artifacts(list(item.artifact_paths))
+            remove_staging_dir(item_id)
+            self._reset_pending(item)
+            item.start_requested = True
+            self._schedule_locked()
+            self._persist_locked()
+        self._notify()
+
     def cancel(self, item_id: str) -> None:
         """Stop RUNNING/PAUSED work, delete this run's files, and reset to PENDING."""
         with self._lock:
@@ -275,6 +306,7 @@ class DownloadQueueRunner:
             if item.status == QueueItemStatus.PAUSED:
                 paths = list(item.artifact_paths)
                 delete_item_artifacts(paths)
+                remove_staging_dir(item_id)
                 self._reset_pending(item)
                 self._schedule_locked()
             elif item.status == QueueItemStatus.RUNNING:
@@ -298,9 +330,13 @@ class DownloadQueueRunner:
                     event.set()
             elif item.status == QueueItemStatus.PAUSED:
                 delete_item_artifacts(list(item.artifact_paths))
+                remove_staging_dir(item_id)
                 self._drop_item(item_id)
                 self._schedule_locked()
             else:
+                if item.status == QueueItemStatus.FAILED:
+                    delete_item_artifacts(list(item.artifact_paths))
+                    remove_staging_dir(item_id)
                 self._drop_item(item_id)
                 self._schedule_locked()
             self._persist_locked()
@@ -440,6 +476,7 @@ class DownloadQueueRunner:
                 cancel_event=cancel_event,
                 ignore_cookies=request.ignore_cookies,
                 filename_style=item_filename_style,
+                staging_job_id=item_id,
             )
         except Exception as exc:  # pragma: no cover - defensive boundary
             result = DownloadResult(success=False, error=str(exc))
@@ -460,9 +497,11 @@ class DownloadQueueRunner:
 
             if intent == StopIntent.REMOVE:
                 delete_item_artifacts(recorded)
+                remove_staging_dir(item_id)
                 self._drop_item(item_id)
             elif intent == StopIntent.CANCEL or (result.cancelled and intent != StopIntent.PAUSE):
                 delete_item_artifacts(recorded)
+                remove_staging_dir(item_id)
                 self._reset_pending(item)
             elif intent == StopIntent.PAUSE or (result.cancelled and intent == StopIntent.PAUSE):
                 item.status = QueueItemStatus.PAUSED
@@ -489,6 +528,7 @@ class DownloadQueueRunner:
         cancel_event: threading.Event,
         ignore_cookies: bool,
         filename_style: FilenameStyle | None = None,
+        staging_job_id: str | None = None,
     ) -> DownloadResult:
         resolved_style = filename_style if filename_style is not None else self.filename_style
         if self._execute_fn is not None:
@@ -513,6 +553,7 @@ class DownloadQueueRunner:
             ignore_cookies=ignore_cookies,
             collision_policy=self.collision_policy,
             collision_callback=self.collision_callback,
+            staging_job_id=staging_job_id,
         )
 
     def _reset_pending(self, item: QueueItem) -> None:

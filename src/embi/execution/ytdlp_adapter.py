@@ -128,11 +128,12 @@ class YtDlpAdapter:
         ignore_cookies: bool = False,
         collision_policy: CollisionPolicy = CollisionPolicy.ASK,
         collision_callback: CollisionCallback | None = None,
+        staging_job_id: str | None = None,
     ) -> DownloadResult:
         """Execute a validated DownloadPlan using yt-dlp's Python API."""
         output_dir = Path(plan.output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
-        staging_dir = create_staging_dir(self.temp_dir)
+        staging_dir = create_staging_dir(self.temp_dir, job_id=staging_job_id)
 
         resolved_template = _resolve_filename_template(filename_style, filename_template)
         stem = (

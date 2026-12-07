@@ -109,7 +109,12 @@ class QueueItemCard(Vertical):
                 yield Button("Remove", variant="error", classes="card-remove")
             elif item.status == QueueItemStatus.PAUSED:
                 yield Button("Resume", variant="primary", classes="card-resume")
+                yield Button("Restart", classes="card-restart")
                 yield Button("Cancel", variant="error", classes="card-cancel")
+                yield Button("Remove", variant="error", classes="card-remove")
+            elif item.status == QueueItemStatus.FAILED:
+                yield Button("Retry", variant="primary", classes="card-retry")
+                yield Button("Restart", classes="card-restart")
                 yield Button("Remove", variant="error", classes="card-remove")
             else:
                 yield Button("Remove", variant="error", classes="card-remove")
@@ -146,6 +151,8 @@ class QueueItemCard(Vertical):
             "card-pause": "pause",
             "card-cancel": "cancel",
             "card-resume": "resume",
+            "card-retry": "retry",
+            "card-restart": "restart",
             "card-copy-url": "copy_url",
         }
         for class_name, action in action_map.items():
@@ -539,6 +546,10 @@ class DownloadView(VerticalScroll):
                 self._start_item(message.item_id)
             elif message.action == "resume":
                 runner.resume(message.item_id)
+            elif message.action == "retry":
+                runner.retry(message.item_id)
+            elif message.action == "restart":
+                runner.restart(message.item_id)
             elif message.action == "pause":
                 runner.pause(message.item_id)
             elif message.action == "cancel":

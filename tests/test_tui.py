@@ -776,3 +776,67 @@ def test_tui_splash_screen_is_centered(tmp_path: Path) -> None:
             assert abs(top_margin - bottom_margin) <= 1
 
     asyncio.run(_run())
+
+
+def test_tui_failed_card_supports_retry_and_restart(tmp_path: Path) -> None:
+    """FAILED queue cards must expose Retry (resume) and Restart (from zero) actions."""
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path)
+    media = _sample_media()
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="22",
+        output_dir=str(tmp_path),
+    )
+    req = MediaRequest(url=media.url, output_dir=str(tmp_path), auto=True)
+    part_file = tmp_path / "video.mp4.part"
+    part_file.write_text("partial", encoding="utf-8")
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=False)
+        success_result = DownloadResult(success=True, output_files=[str(tmp_path / "done.mp4")])
+        with patch(
+            "embi.execution.queue_runner.DownloadExecutor.execute", return_value=success_result
+        ):
+            async with app.run_test(size=(120, 50)) as pilot:
+                dl_view = app.query_one("#view-download")
+                runner = dl_view._ensure_queue()  # type: ignore[attr-defined]
+                item = runner.add(request=req, media=media, plan=plan)
+                item.status = QueueItemStatus.FAILED
+                item.error = "Temporary error"
+                item.artifact_paths = [str(part_file)]
+                dl_view._render_queue()  # type: ignore[attr-defined]
+                await pilot.pause()
+
+                assert app.query_one(".card-retry") is not None
+                assert app.query_one(".card-restart") is not None
+
+                app.query_one(".card-retry").scroll_visible(animate=False)
+                await pilot.pause()
+                await pilot.click(".card-retry")
+                for _ in range(30):
+                    await pilot.pause(0.05)
+                    if app.query(".queue-card.status-completed"):
+                        break
+                assert len(list(app.query(".queue-card.status-completed"))) == 1
+                assert part_file.exists()
+
+                item.status = QueueItemStatus.FAILED
+                item.error = "Another error"
+                item.artifact_paths = [str(part_file)]
+                dl_view._render_queue()  # type: ignore[attr-defined]
+                await pilot.pause()
+
+                app.query_one(".card-restart").scroll_visible(animate=False)
+                await pilot.pause()
+                await pilot.click(".card-restart")
+                for _ in range(30):
+                    await pilot.pause(0.05)
+                    if app.query(".queue-card.status-completed"):
+                        break
+                assert len(list(app.query(".queue-card.status-completed"))) == 1
+                assert not part_file.exists()
+
+    asyncio.run(_run())

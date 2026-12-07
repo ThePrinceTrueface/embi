@@ -374,3 +374,87 @@ def test_per_item_filename_style_overrides_runner_default() -> None:
     runner.shutdown()
 
     assert seen_styles == [FilenameStyle.TITLE_BRACKETS]
+
+
+def test_retry_failed_item_keeps_staged_artifacts(tmp_path: Path) -> None:
+    part_file = tmp_path / "video.mp4.part"
+    part_file.write_text("partial", encoding="utf-8")
+    calls: list[bool] = []
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        cb = kwargs.get("progress_callback")
+        if len(calls) == 0:
+            calls.append(False)
+            if callable(cb):
+                cb(
+                    {
+                        "status": "downloading",
+                        "tmpfilename": str(part_file),
+                        "downloaded_bytes": 50,
+                        "total_bytes": 100,
+                    }
+                )
+            return DownloadResult(success=False, error="Network dropped")
+        calls.append(part_file.exists())
+        return DownloadResult(success=True, output_files=[str(tmp_path / "video.mp4")])
+
+    runner = DownloadQueueRunner(max_parallel=1, execute_fn=_execute)
+    item = runner.add(request=_request(), media=_media(), plan=_plan())
+    runner.start(item.id)
+
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item.id).status != QueueItemStatus.FAILED:
+        time.sleep(0.01)
+    assert runner.get(item.id).status == QueueItemStatus.FAILED
+    assert part_file.exists()
+
+    runner.retry(item.id)
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item.id).status != QueueItemStatus.COMPLETED:
+        time.sleep(0.01)
+    runner.shutdown()
+
+    assert runner.get(item.id).status == QueueItemStatus.COMPLETED
+    assert calls == [False, True]
+
+
+def test_restart_failed_item_deletes_artifacts_and_restarts(tmp_path: Path) -> None:
+    part_file = tmp_path / "video.mp4.part"
+    part_file.write_text("partial", encoding="utf-8")
+    calls: list[bool] = []
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        cb = kwargs.get("progress_callback")
+        if len(calls) == 0:
+            calls.append(True)
+            if callable(cb):
+                cb(
+                    {
+                        "status": "downloading",
+                        "tmpfilename": str(part_file),
+                        "downloaded_bytes": 50,
+                        "total_bytes": 100,
+                    }
+                )
+            return DownloadResult(success=False, error="Conversion failed")
+        calls.append(part_file.exists())
+        return DownloadResult(success=True, output_files=[str(tmp_path / "video.mp4")])
+
+    runner = DownloadQueueRunner(max_parallel=1, execute_fn=_execute)
+    item = runner.add(request=_request(), media=_media(), plan=_plan())
+    runner.start(item.id)
+
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item.id).status != QueueItemStatus.FAILED:
+        time.sleep(0.01)
+    assert runner.get(item.id).status == QueueItemStatus.FAILED
+
+    runner.restart(item.id)
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item.id).status != QueueItemStatus.COMPLETED:
+        time.sleep(0.01)
+    runner.shutdown()
+
+    assert runner.get(item.id).status == QueueItemStatus.COMPLETED
+    assert not part_file.exists()
+    assert calls == [True, False]

@@ -33,6 +33,7 @@ class DownloadExecutor:
         ignore_cookies: bool = False,
         collision_policy: CollisionPolicy = CollisionPolicy.ASK,
         collision_callback: CollisionCallback | None = None,
+        staging_job_id: str | None = None,
     ) -> DownloadResult:
         """Validate the plan independently and execute the download."""
         validate_plan(plan, media, ffmpeg_available=ffmpeg_available)
@@ -45,4 +46,5 @@ class DownloadExecutor:
             ignore_cookies=ignore_cookies,
             collision_policy=collision_policy,
             collision_callback=collision_callback,
+            staging_job_id=staging_job_id,
         )

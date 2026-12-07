@@ -30,13 +30,22 @@ def get_temp_download_dir() -> Path:
     return get_default_config_path().parent / "temp" / "downloading"
 
 
-def create_staging_dir(temp_dir: Path | None = None) -> Path:
-    """Create and return an isolated per-download staging directory."""
+def create_staging_dir(temp_dir: Path | None = None, *, job_id: str | None = None) -> Path:
+    """Create (or reuse) an isolated per-download staging directory."""
     base_dir = temp_dir if temp_dir is not None else get_temp_download_dir()
     base_dir.mkdir(parents=True, exist_ok=True)
-    staging_dir = base_dir / f"job_{uuid4().hex[:12]}"
+    folder_name = f"job_{job_id}" if job_id else f"job_{uuid4().hex[:12]}"
+    staging_dir = base_dir / folder_name
     staging_dir.mkdir(parents=True, exist_ok=True)
     return staging_dir
+
+
+def remove_staging_dir(job_id: str, temp_dir: Path | None = None) -> None:
+    """Delete the staging directory for a given job_id if it exists."""
+    base_dir = temp_dir if temp_dir is not None else get_temp_download_dir()
+    staging_dir = base_dir / f"job_{job_id}"
+    if staging_dir.is_dir():
+        shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 def is_partial_temp_file(path: Path) -> bool:
