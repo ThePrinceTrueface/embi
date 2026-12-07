@@ -27,7 +27,7 @@ from embi.config.manager import ConfigError, ConfigManager
 from embi.config.settings import CollisionPolicy, EmbiConfig
 from embi.execution.executor import DownloadExecutor
 from embi.execution.process import validate_binary
-from embi.execution.ytdlp_adapter import YtDlpError
+from embi.execution.ytdlp_adapter import YtDlpError, describe_download_stage
 from embi.media.inspector import MediaInspector
 from embi.planning.models import DownloadPlan, MediaRequest, PlanStatus, ThumbnailMode
 from embi.planning.planner import build_download_plan
@@ -255,7 +255,7 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
             if isinstance(total, (int, float)) and total > 0:
                 progress.update(
                     task_id,
-                    description="Downloading",
+                    description=describe_download_stage(status),
                     total=float(total),
                     completed=float(downloaded) if isinstance(downloaded, (int, float)) else 0.0,
                 )
