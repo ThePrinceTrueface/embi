@@ -458,3 +458,52 @@ def test_restart_failed_item_deletes_artifacts_and_restarts(tmp_path: Path) -> N
     assert runner.get(item.id).status == QueueItemStatus.COMPLETED
     assert not part_file.exists()
     assert calls == [True, False]
+
+
+def test_queue_item_tracks_download_and_postprocess_stages() -> None:
+    observed_stages: list[str | None] = []
+    proceed = threading.Event()
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        cb = kwargs["progress_callback"]
+        assert callable(cb)
+        cb({"status": "downloading", "downloaded_bytes": 50, "total_bytes": 100})
+        observed_stages.append(runner.get(item.id).stage)
+        cb({"status": "finished", "filename": "video.mp4"})
+        observed_stages.append(runner.get(item.id).stage)
+        cb(
+            {
+                "status": "postprocessing",
+                "postprocessor": "Merger",
+                "stage": "Merging streams",
+            }
+        )
+        observed_stages.append(runner.get(item.id).stage)
+        cb(
+            {
+                "status": "postprocessing",
+                "postprocessor": "FFmpegExtractAudio",
+                "stage": "Converting audio",
+            }
+        )
+        observed_stages.append(runner.get(item.id).stage)
+        proceed.wait(timeout=2)
+        return DownloadResult(success=True, output_files=["video.mp3"])
+
+    runner = DownloadQueueRunner(max_parallel=1, execute_fn=_execute)
+    item = runner.add(request=_request(), media=_media(), plan=_plan())
+    assert item.stage is None
+
+    runner.start(item.id)
+    deadline = time.time() + 2
+    while time.time() < deadline and len(observed_stages) < 4:
+        time.sleep(0.01)
+    proceed.set()
+
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item.id).status != QueueItemStatus.COMPLETED:
+        time.sleep(0.01)
+    runner.shutdown()
+
+    assert observed_stages == ["Downloading", "Processing", "Merging streams", "Converting audio"]
+    assert runner.get(item.id).stage is None

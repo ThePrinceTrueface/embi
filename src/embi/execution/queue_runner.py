@@ -58,6 +58,7 @@ class QueueItem:
     media: NormalizedMedia
     plan: DownloadPlan
     status: QueueItemStatus = QueueItemStatus.PENDING
+    stage: str | None = None
     progress: float = 0.0
     downloaded_bytes: float = 0.0
     total_bytes: float = 0.0
@@ -401,6 +402,7 @@ class DownloadQueueRunner:
                 return scheduled
             item = self._items[next_id]
             item.status = QueueItemStatus.RUNNING
+            item.stage = "Downloading"
             item.start_requested = False
             item.progress = 0.0
             item.downloaded_bytes = 0.0
@@ -452,6 +454,7 @@ class DownloadQueueRunner:
                     return
                 current.artifact_paths = list(recorded)
                 if status.get("status") == "downloading":
+                    current.stage = "Downloading"
                     current.downloaded_bytes = (
                         float(downloaded) if isinstance(downloaded, (int, float)) else 0.0
                     )
@@ -459,6 +462,19 @@ class DownloadQueueRunner:
                     current.progress = pct
                 elif status.get("status") == "finished":
                     current.progress = 100.0
+                    current.stage = "Processing"
+                elif status.get("status") == "postprocessing":
+                    current.progress = 100.0
+                    stage = status.get("stage")
+                    if isinstance(stage, str) and stage.strip():
+                        current.stage = stage.strip()
+                    else:
+                        pp = status.get("postprocessor")
+                        current.stage = (
+                            f"Post-processing ({pp})"
+                            if isinstance(pp, str) and pp
+                            else "Post-processing"
+                        )
             self._notify()
 
         item_filename_style = self.filename_style
@@ -505,13 +521,16 @@ class DownloadQueueRunner:
                 self._reset_pending(item)
             elif intent == StopIntent.PAUSE or (result.cancelled and intent == StopIntent.PAUSE):
                 item.status = QueueItemStatus.PAUSED
+                item.stage = None
                 item.start_requested = False
             elif result.success:
                 item.status = QueueItemStatus.COMPLETED
+                item.stage = None
                 item.progress = 100.0
                 item.error = None
             else:
                 item.status = QueueItemStatus.FAILED
+                item.stage = None
                 item.error = result.error or "Download failed."
                 item.start_requested = False
 
@@ -558,6 +577,7 @@ class DownloadQueueRunner:
 
     def _reset_pending(self, item: QueueItem) -> None:
         item.status = QueueItemStatus.PENDING
+        item.stage = None
         item.start_requested = False
         item.progress = 0.0
         item.downloaded_bytes = 0.0

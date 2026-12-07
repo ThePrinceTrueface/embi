@@ -241,11 +241,21 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
         task_id = progress.add_task("Downloading", total=None)
 
         def _on_progress(status: dict[str, object]) -> None:
+            hook_status = status.get("status")
+            if hook_status == "postprocessing":
+                stage = status.get("stage")
+                label = stage if isinstance(stage, str) and stage else "Post-processing"
+                progress.update(task_id, description=label)
+                return
+            if hook_status == "finished":
+                progress.update(task_id, description="Processing")
+                return
             total = status.get("total_bytes") or status.get("total_bytes_estimate")
             downloaded = status.get("downloaded_bytes")
             if isinstance(total, (int, float)) and total > 0:
                 progress.update(
                     task_id,
+                    description="Downloading",
                     total=float(total),
                     completed=float(downloaded) if isinstance(downloaded, (int, float)) else 0.0,
                 )

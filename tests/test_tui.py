@@ -840,3 +840,49 @@ def test_tui_failed_card_supports_retry_and_restart(tmp_path: Path) -> None:
                 assert not part_file.exists()
 
     asyncio.run(_run())
+
+
+def test_tui_queue_card_displays_and_updates_running_stage(tmp_path: Path) -> None:
+    """QueueItemCard badge reflects active stage (e.g. Merging streams) in-place."""
+    from textual.widgets import Static
+
+    from embi.execution.queue_runner import QueueItemStatus
+
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path)
+    media = _sample_media()
+    req = MediaRequest(url=media.url)
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="22",
+        output_dir=str(tmp_path),
+    )
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=False)
+        async with app.run_test(size=(120, 50)) as pilot:
+            dl_view = app.query_one("#view-download")
+            runner = dl_view._ensure_queue()  # type: ignore[attr-defined]
+            item = runner.add(request=req, media=media, plan=plan)
+            item.status = QueueItemStatus.RUNNING
+            item.stage = "Downloading"
+            item.progress = 50.0
+            dl_view._render_queue()  # type: ignore[attr-defined]
+            await pilot.pause()
+
+            card = app.query_one("#dl-queue-list QueueItemCard")
+            badge = card.query_one(".queue-status-badge", Static)
+            assert str(badge.render()) == "RUNNING · DOWNLOADING"
+
+            item.progress = 100.0
+            item.stage = "Merging streams"
+            dl_view._render_queue()  # type: ignore[attr-defined]
+            await pilot.pause()
+
+            same_card = app.query_one("#dl-queue-list QueueItemCard")
+            assert same_card is card
+            assert str(badge.render()) == "RUNNING · MERGING STREAMS"
+
+    asyncio.run(_run())

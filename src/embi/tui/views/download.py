@@ -64,6 +64,12 @@ def _size_summary(item: QueueItem) -> str:
     return format_plan_size_preview(item.media, item.plan)
 
 
+def _status_badge_text(item: QueueItem) -> str:
+    if item.status == QueueItemStatus.RUNNING and item.stage:
+        return f"RUNNING · {item.stage.upper()}"
+    return item.status.value.upper()
+
+
 class QueueItemAction(Message):
     """User action emitted from a queue item card."""
 
@@ -81,6 +87,7 @@ class QueueItemCard(Vertical):
         self.item_id = item.id
         self._item = item
         self._rendered_status = item.status
+        self._rendered_badge = _status_badge_text(item)
         self._rendered_error = item.error or ""
         self._rendered_prefs = _prefs_summary(item)
         self._rendered_size = _size_summary(item)
@@ -90,7 +97,7 @@ class QueueItemCard(Vertical):
         title = item.media.title or item.url
         with Horizontal(classes="queue-card-header"):
             yield Static(title, classes="queue-card-title")
-            yield Static(item.status.value.upper(), classes="queue-status-badge")
+            yield Static(_status_badge_text(item), classes="queue-status-badge")
         yield Static(_prefs_summary(item), classes="queue-card-prefs")
         yield Static(_size_summary(item), classes="queue-card-size")
         yield ProgressBar(
@@ -138,6 +145,10 @@ class QueueItemCard(Vertical):
         ):
             return False
         self._item = item
+        badge_text = _status_badge_text(item)
+        if badge_text != self._rendered_badge:
+            self.query_one(".queue-status-badge", Static).update(badge_text)
+            self._rendered_badge = badge_text
         self.query_one(ProgressBar).update(progress=item.progress)
         return True
 
