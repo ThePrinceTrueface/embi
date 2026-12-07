@@ -15,9 +15,9 @@ from embi.config.settings import CollisionPolicy, FilenameStyle
 from embi.execution.executor import DownloadExecutor
 from embi.execution.queue_cache import QueueCacheStore
 from embi.execution.temp_files import remove_staging_dir
-from embi.execution.ytdlp_adapter import CollisionCallback
+from embi.execution.ytdlp_adapter import CollisionCallback, describe_download_stage
 from embi.media.models import NormalizedMedia
-from embi.planning.models import DownloadPlan, DownloadResult, MediaRequest, PlanStatus
+from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, MediaRequest, PlanStatus
 
 
 class QueueItemStatus(StrEnum):
@@ -66,6 +66,22 @@ class QueueItem:
     error: str | None = None
     start_requested: bool = False
     artifact_paths: list[str] = field(default_factory=list)
+
+
+def _estimate_combined_total_bytes(plan: DownloadPlan, media: NormalizedMedia) -> float:
+    """Return combined byte size when a video plan selects separate video + audio streams."""
+    if plan.media_type != MediaMode.VIDEO or not plan.video_format_id or not plan.audio_format_id:
+        return 0.0
+    sizes = {
+        fmt.format_id: fmt.filesize_bytes
+        for fmt in media.formats
+        if isinstance(fmt.filesize_bytes, int) and fmt.filesize_bytes > 0
+    }
+    video_size = sizes.get(plan.video_format_id)
+    audio_size = sizes.get(plan.audio_format_id)
+    if video_size is not None and audio_size is not None:
+        return float(video_size + audio_size)
+    return 0.0
 
 
 def _artifact_candidates(path: str) -> list[Path]:
@@ -429,6 +445,9 @@ class DownloadQueueRunner:
                 plan.status = PlanStatus.READY
 
         recorded: list[str] = []
+        known_combined_total = _estimate_combined_total_bytes(plan, media)
+        stream_totals: dict[str, float] = {}
+        stream_downloaded: dict[str, float] = {}
 
         def _on_progress(status: dict[str, Any]) -> None:
             filename = status.get("filename")
@@ -438,32 +457,47 @@ class DownloadQueueRunner:
             if isinstance(tmp, str) and tmp not in recorded:
                 recorded.append(tmp)
 
+            stream_key = str(filename or tmp or "__default__")
             downloaded = status.get("downloaded_bytes") or 0
             total = status.get("total_bytes") or status.get("total_bytes_estimate") or 0
-            pct = 0.0
-            if (
-                isinstance(total, (int, float))
-                and total > 0
-                and isinstance(downloaded, (int, float))
-            ):
-                pct = min(100.0, float(downloaded) / float(total) * 100.0)
+            hook_status = status.get("status")
 
             with self._lock:
                 current = self._items.get(item_id)
                 if current is None:
                     return
                 current.artifact_paths = list(recorded)
-                if status.get("status") == "downloading":
-                    current.stage = "Downloading"
-                    current.downloaded_bytes = (
+                if hook_status == "downloading":
+                    downloaded_val = (
                         float(downloaded) if isinstance(downloaded, (int, float)) else 0.0
                     )
-                    current.total_bytes = float(total) if isinstance(total, (int, float)) else 0.0
+                    total_val = (
+                        float(total) if isinstance(total, (int, float)) and total > 0 else 0.0
+                    )
+                    stream_downloaded[stream_key] = downloaded_val
+                    if total_val > 0:
+                        stream_totals[stream_key] = total_val
+                    agg_downloaded = sum(stream_downloaded.values())
+                    agg_total = max(known_combined_total, sum(stream_totals.values()))
+                    pct = min(100.0, agg_downloaded / agg_total * 100.0) if agg_total > 0 else 0.0
+                    current.stage = describe_download_stage(status)
+                    current.downloaded_bytes = agg_downloaded
+                    current.total_bytes = agg_total
                     current.progress = pct
-                elif status.get("status") == "finished":
-                    current.progress = 100.0
+                elif hook_status == "finished":
+                    if stream_key in stream_totals:
+                        stream_downloaded[stream_key] = stream_totals[stream_key]
+                    elif isinstance(downloaded, (int, float)) and downloaded > 0:
+                        stream_downloaded[stream_key] = float(downloaded)
+                        stream_totals[stream_key] = float(downloaded)
+                    agg_downloaded = sum(stream_downloaded.values())
+                    agg_total = max(known_combined_total, sum(stream_totals.values()))
+                    if agg_total > 0 and known_combined_total > 0 and agg_downloaded < agg_total:
+                        current.progress = min(100.0, agg_downloaded / agg_total * 100.0)
+                    else:
+                        current.progress = 100.0
                     current.stage = "Processing"
-                elif status.get("status") == "postprocessing":
+                elif hook_status == "postprocessing":
                     current.progress = 100.0
                     stage = status.get("stage")
                     if isinstance(stage, str) and stage.strip():

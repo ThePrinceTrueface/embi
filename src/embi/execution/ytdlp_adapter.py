@@ -2,7 +2,7 @@
 
 import shutil
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +92,24 @@ def _describe_postprocessor(postprocessor: str, pp_status: str) -> str:
     if label is not None:
         return label
     return f"Post-processing ({postprocessor})" if postprocessor else "Post-processing"
+
+
+def describe_download_stage(status: Mapping[str, Any]) -> str:
+    """Return a concise download stage label based on yt-dlp stream metadata."""
+    explicit = status.get("stage")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    info = status.get("info_dict")
+    if isinstance(info, Mapping):
+        vcodec = info.get("vcodec")
+        acodec = info.get("acodec")
+        has_video = isinstance(vcodec, str) and vcodec.lower() != "none"
+        has_audio = isinstance(acodec, str) and acodec.lower() != "none"
+        if has_video and not has_audio:
+            return "Downloading video"
+        if has_audio and not has_video:
+            return "Downloading audio"
+    return "Downloading"
 
 
 def _apply_cookies(options: dict[str, Any], cookies: str | None) -> None:

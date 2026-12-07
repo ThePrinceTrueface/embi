@@ -507,3 +507,106 @@ def test_queue_item_tracks_download_and_postprocess_stages() -> None:
 
     assert observed_stages == ["Downloading", "Processing", "Merging streams", "Converting audio"]
     assert runner.get(item.id).stage is None
+
+
+def test_queue_item_multistream_progress_is_cumulative_and_labeled() -> None:
+    snapshots: list[tuple[float, str | None]] = []
+    proceed = threading.Event()
+
+    media = NormalizedMedia(
+        id="vid2",
+        title="HD Video",
+        url="https://youtube.com/watch?v=vid2",
+        formats=[
+            NormalizedFormat(
+                format_id="137",
+                container="mp4",
+                resolution="1080p",
+                has_video=True,
+                has_audio=False,
+                filesize_bytes=800,
+            ),
+            NormalizedFormat(
+                format_id="140",
+                container="m4a",
+                has_video=False,
+                has_audio=True,
+                filesize_bytes=200,
+            ),
+        ],
+    )
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="137",
+        audio_format_id="140",
+        container="mp4",
+        output_dir="./downloads",
+        actions=["download_video", "download_audio", "merge"],
+    )
+
+    def _execute(plan: DownloadPlan, media: NormalizedMedia, **kwargs: object) -> DownloadResult:
+        cb = kwargs["progress_callback"]
+        assert callable(cb)
+        cb(
+            {
+                "status": "downloading",
+                "filename": "vid2.f137.mp4",
+                "downloaded_bytes": 400,
+                "total_bytes": 800,
+                "info_dict": {"vcodec": "avc1", "acodec": "none"},
+            }
+        )
+        cur = runner.get(item.id)
+        snapshots.append((cur.progress, cur.stage))
+
+        cb(
+            {
+                "status": "finished",
+                "filename": "vid2.f137.mp4",
+                "info_dict": {"vcodec": "avc1", "acodec": "none"},
+            }
+        )
+        cur = runner.get(item.id)
+        snapshots.append((cur.progress, cur.stage))
+
+        cb(
+            {
+                "status": "downloading",
+                "filename": "vid2.f140.m4a",
+                "downloaded_bytes": 100,
+                "total_bytes": 200,
+                "info_dict": {"vcodec": "none", "acodec": "mp4a"},
+            }
+        )
+        cur = runner.get(item.id)
+        snapshots.append((cur.progress, cur.stage))
+
+        cb({"status": "postprocessing", "postprocessor": "Merger", "stage": "Merging streams"})
+        cur = runner.get(item.id)
+        snapshots.append((cur.progress, cur.stage))
+        proceed.wait(timeout=2)
+        return DownloadResult(success=True, output_files=["vid2.mp4"])
+
+    runner = DownloadQueueRunner(max_parallel=1, execute_fn=_execute)
+    item = runner.add(request=_request(media.url), media=media, plan=plan)
+    runner.start(item.id)
+
+    deadline = time.time() + 2
+    while time.time() < deadline and len(snapshots) < 4:
+        time.sleep(0.01)
+    proceed.set()
+
+    deadline = time.time() + 2
+    while time.time() < deadline and runner.get(item.id).status != QueueItemStatus.COMPLETED:
+        time.sleep(0.01)
+    runner.shutdown()
+
+    assert snapshots == [
+        (40.0, "Downloading video"),
+        (80.0, "Processing"),
+        (90.0, "Downloading audio"),
+        (100.0, "Merging streams"),
+    ]
+    assert runner.get(item.id).stage is None

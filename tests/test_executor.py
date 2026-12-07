@@ -497,3 +497,21 @@ def test_adapter_finalize_move_error_preserves_staging_and_returns_failure(tmp_p
     assert "No space left on device" in res.error
     assert len(staged_paths) == 1
     assert staged_paths[0].exists()
+
+
+def test_describe_download_stage_distinguishes_streams() -> None:
+    from embi.execution.ytdlp_adapter import describe_download_stage
+
+    assert (
+        describe_download_stage({"info_dict": {"vcodec": "avc1", "acodec": "none"}})
+        == "Downloading video"
+    )
+    assert (
+        describe_download_stage({"info_dict": {"vcodec": "none", "acodec": "mp4a"}})
+        == "Downloading audio"
+    )
+    assert (
+        describe_download_stage({"info_dict": {"vcodec": "avc1", "acodec": "mp4a"}})
+        == "Downloading"
+    )
+    assert describe_download_stage({"stage": "Custom stage"}) == "Custom stage"
