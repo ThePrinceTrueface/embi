@@ -9,7 +9,7 @@ Ce fichier définit les règles de travail à suivre dans ce dépôt pour toute 
   - Le développement courant se fait sur `dev`.
   - Pour chaque modification contextuelle importante (nouvelle fonctionnalité, correctif isolé, refonte), créer une branche dédiée depuis `dev` (ex. `feat/<nom>`, `fix/<nom>`, `docs/<nom>`), puis fusionner dans `dev` une fois validée.
 - **Commits :**
-  - Toujours commiter après chaque modification importante et vérifiée, avec un message clair et conventionnel (`feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`).
+  - Toujours commiter à la fin de chaque tâche vérifiée (y compris pour un correctif isolé), avec un message clair et conventionnel (`feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`).
   - Ne jamais commiter de secrets, clés API, fichiers temporaires IDE (`*.session.code.cmd`), artefacts de build (`dist/`) ou médias téléchargés (`downloads/`).
 - **Tags :**
   - Créer un tag Git annoté (`git tag -a vX.Y.Z -m "..."`) uniquement lorsqu'un ensemble significatif de changements forme un état stable et nettement avancé par rapport à la version précédente.
