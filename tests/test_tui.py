@@ -19,8 +19,9 @@ from textual.widgets import (
 from embi.ai.schemas import AIResponse, ToolCall
 from embi.config.settings import CollisionPolicy, EmbiConfig, FilenameStyle
 from embi.diagnostics.doctor import DiagnosticItem, DiagnosticReport
+from embi.execution.queue_runner import QueueItemStatus
 from embi.media.models import AvailabilityState, NormalizedFormat, NormalizedMedia
-from embi.planning.models import DownloadResult
+from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, MediaRequest, PlanStatus
 from embi.tui.app import EmbiTuiApp
 from embi.tui.modals import CollisionModal
 from embi.tui.splash import SplashScreen
@@ -600,5 +601,48 @@ def test_tui_collision_modal_and_remember_default(tmp_path: Path) -> None:
             await pilot.click("#modal-rename")
             await pilot.pause()
             assert results == [(CollisionPolicy.RENAME, True)]
+
+    asyncio.run(_run())
+
+
+def test_tui_queue_card_copy_url_available_across_statuses(tmp_path: Path) -> None:
+    cfg = EmbiConfig(download_dir=tmp_path)
+    media = _sample_media()
+    plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.VIDEO,
+        video_format_id="22",
+        output_dir=str(tmp_path),
+    )
+    req = MediaRequest(url=media.url, output_dir=str(tmp_path))
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg, show_splash=False)
+        async with app.run_test() as pilot:
+            dl_view = app.query_one("#view-download")
+            runner = dl_view._ensure_queue()  # type: ignore[attr-defined]
+            item = runner.add(request=req, media=media, plan=plan)
+            dl_view._render_queue()  # type: ignore[attr-defined]
+            await pilot.pause()
+
+            app.query_one(".card-copy-url").scroll_visible(animate=False)
+            await pilot.pause()
+            with patch.object(app, "copy_to_clipboard") as mock_copy:
+                await pilot.click(".card-copy-url")
+                await pilot.pause()
+                mock_copy.assert_called_once_with(media.url)
+
+            item.status = QueueItemStatus.COMPLETED
+            item.progress = 100.0
+            dl_view._render_queue()  # type: ignore[attr-defined]
+            await pilot.pause()
+
+            app.query_one(".card-copy-url").scroll_visible(animate=False)
+            await pilot.pause()
+            with patch.object(app, "copy_to_clipboard") as mock_copy:
+                await pilot.click(".card-copy-url")
+                await pilot.pause()
+                mock_copy.assert_called_once_with(media.url)
 
     asyncio.run(_run())

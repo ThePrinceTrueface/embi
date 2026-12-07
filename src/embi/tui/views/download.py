@@ -112,6 +112,7 @@ class QueueItemCard(Vertical):
                 yield Button("Remove", variant="error", classes="card-remove")
             else:
                 yield Button("Remove", variant="error", classes="card-remove")
+            yield Button("Copy URL", classes="card-copy-url")
         if item.error:
             yield Static(item.error, classes="queue-card-error")
 
@@ -144,6 +145,7 @@ class QueueItemCard(Vertical):
             "card-pause": "pause",
             "card-cancel": "cancel",
             "card-resume": "resume",
+            "card-copy-url": "copy_url",
         }
         for class_name, action in action_map.items():
             if class_name in classes:
@@ -533,9 +535,20 @@ class DownloadView(VerticalScroll):
                 runner.remove(message.item_id)
             elif message.action == "settings":
                 self._open_settings(message.item_id)
+            elif message.action == "copy_url":
+                self._copy_item_url(message.item_id)
+                return
         except QueueError as exc:
             self._set_status(str(exc))
         self._render_queue()
+
+    def _copy_item_url(self, item_id: str) -> None:
+        item = self._ensure_queue().get(item_id)
+        if item is None:
+            return
+        self.app.copy_to_clipboard(item.url)
+        self._set_status(f"Copied URL: {item.url}")
+        self.app.notify(f"Copied URL: {item.url}", title="Clipboard", timeout=3)
 
     def _confirm_plan_sync(self, plan, needs_fallback: bool) -> bool:
         decision: dict[str, bool] = {"ok": False}
