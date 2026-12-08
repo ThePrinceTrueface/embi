@@ -51,6 +51,7 @@ jobs:
             --paths "src" `
             --add-data "src/embi/tui/styles.tcss;embi/tui" `
             --collect-all "curl_cffi" `
+            --collect-all "textual" `
             --add-binary "ffmpeg.exe;." `
             --add-binary "ffprobe.exe;." `
             src/embi/main.py
