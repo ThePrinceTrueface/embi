@@ -33,8 +33,10 @@ class ChatView(Vertical):
                 placeholder="Ask Embi (e.g. Inspect or download a video)...", id="chat-input"
             )
             with Horizontal(classes="switch-row"):
-                yield Switch(value=False, id="chat-auto")
-                yield Label("Auto", classes="switch-label")
+                sw = Switch(value=False, id="chat-auto")
+                sw.tooltip = "Automatically confirm AI-initiated downloads without prompting"
+                yield sw
+                yield Label("Auto-confirm downloads", classes="switch-label")
             yield Button("Send", variant="primary", id="chat-send-btn")
             yield Button("Reset", id="chat-reset-btn")
 
@@ -99,10 +101,10 @@ class ChatView(Vertical):
             cfg = self.app.embi_config  # type: ignore[attr-defined]
             provider = create_ai_provider(cfg.ai)
             registry = ToolRegistry(
-                inspector=MediaInspector(),
+                inspector=MediaInspector(cookies=cfg.download.cookies),
                 config=cfg,
                 allow_execution=True,
-                executor=DownloadExecutor(),
+                executor=DownloadExecutor(cookies=cfg.download.cookies),
                 interactive=True,
                 auto=auto,
                 config_path=ConfigManager().config_path,

@@ -419,6 +419,7 @@ class ToolRegistry:
                 ffmpeg_available=ffmpeg_ok,
                 filename_style=self.config.output.filename_style,
                 filename_template=self.config.output.filename_template,
+                collision_policy=self.config.output.collision_policy,
             )
         except ValidationErrorDetail as exc:
             raise ToolExecutionError(str(exc)) from exc

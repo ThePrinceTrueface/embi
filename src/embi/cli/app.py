@@ -12,21 +12,27 @@ from embi.cli.commands.media import (
     chat_command,
     download_command,
     inspect_command,
+    subtitles_command,
+    thumbnail_command,
 )
 from embi.cli.commands.system import doctor_command, setup_command
 from embi.cli.commands.tui import tui_command
 from embi.cli.presentation import console, render_header, render_status
+from embi.config.manager import ConfigError, ConfigManager
+from embi.config.settings import DefaultEntrypoint, EmbiConfig
 
 app = typer.Typer(
     name="embi",
     help="Intelligent media acquisition CLI and media-processing orchestrator.",
-    no_args_is_help=True,
+    no_args_is_help=False,
     add_completion=False,
 )
 
 app.add_typer(config_app, name="config")
 app.command(name="download")(download_command)
 app.command(name="audio")(audio_command)
+app.command(name="subtitles")(subtitles_command)
+app.command(name="thumbnail")(thumbnail_command)
 app.command(name="inspect")(inspect_command)
 app.command(name="ask")(ask_command)
 app.command(name="chat")(chat_command)
@@ -41,8 +47,9 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
-@app.callback()
+@app.callback(invoke_without_command=True)
 def main(
+    ctx: typer.Context,
     version: bool = typer.Option(
         False,
         "--version",
@@ -53,6 +60,22 @@ def main(
     ),
 ) -> None:
     """Embi AI — Intelligent media acquisition and processing orchestrator."""
+    if ctx.invoked_subcommand is not None:
+        return
+
+    try:
+        config = ConfigManager().load()
+    except ConfigError:
+        config = EmbiConfig()
+
+    entrypoint = config.interaction.default_entrypoint
+    if entrypoint == DefaultEntrypoint.TUI:
+        tui_command()
+        return
+    if entrypoint == DefaultEntrypoint.CHAT:
+        chat_command(prompt=None, non_interactive=False, auto=False, ignore_cookies=False)
+        return
+    console.print(ctx.get_help())
 
 
 @app.command()

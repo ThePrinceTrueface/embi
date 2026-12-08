@@ -1,0 +1,66 @@
+name: Build Windows EXE
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Installer Python et les dépendances
+        run: uv sync
+
+      - name: Vérifier le code et exécuter les tests
+        shell: pwsh
+        run: |
+          uv run ruff check src tests
+          uv run pytest --tb=short -q
+
+      - name: Télécharger FFmpeg et FFprobe
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg_temp" -Force
+          $ffmpegExe = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffmpeg.exe" -Recurse | Select-Object -First 1
+          $ffprobeExe = Get-ChildItem -Path "ffmpeg_temp" -Filter "ffprobe.exe" -Recurse | Select-Object -First 1
+          Copy-Item $ffmpegExe.FullName -Destination "ffmpeg.exe"
+          Copy-Item $ffprobeExe.FullName -Destination "ffprobe.exe"
+
+      - name: Compiler le .exe avec PyInstaller
+        shell: pwsh
+        run: |
+          uv run pyinstaller `
+            --onefile `
+            --console `
+            --name "embi" `
+            --icon "app-icon.ico" `
+            --version-file "version_info.txt" `
+            --paths "src" `
+            --add-data "src/embi/tui/styles.tcss;embi/tui" `
+            --collect-all "curl_cffi" `
+            --add-binary "ffmpeg.exe;." `
+            --add-binary "ffprobe.exe;." `
+            src/embi/main.py
+
+      - name: Vérifier l'exécutable généré
+        shell: pwsh
+        run: .\dist\embi.exe --help
+
+      - name: Publier sur GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/embi.exe

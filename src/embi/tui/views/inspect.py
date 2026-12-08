@@ -89,7 +89,8 @@ class InspectView(Vertical):
             f"Inspecting {validated_url}...",
         )
         try:
-            media = MediaInspector().inspect(validated_url)
+            cookies = self.app.embi_config.download.cookies  # type: ignore[attr-defined]
+            media = MediaInspector(cookies=cookies).inspect(validated_url)
         except YtDlpError as exc:
             self.app.call_from_thread(
                 self.query_one("#insp-summary", Static).update,

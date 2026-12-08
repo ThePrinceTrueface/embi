@@ -10,6 +10,21 @@ class MediaMode(StrEnum):
 
     VIDEO = "video"
     AUDIO = "audio"
+    SUBTITLE = "subtitle"
+    THUMBNAIL = "thumbnail"
+
+
+THUMBNAIL_FORMATS: tuple[str, ...] = ("original", "jpg", "png", "webp")
+
+
+def normalize_thumbnail_format(value: str | None) -> str:
+    """Normalize a thumbnail format string, defaulting empty values to 'original'."""
+    cleaned = (value or "original").strip().lower()
+    if not cleaned:
+        return "original"
+    if cleaned == "jpeg":
+        return "jpg"
+    return cleaned
 
 
 class SubtitleSourcePolicy(StrEnum):
@@ -61,18 +76,24 @@ class MediaRequest(BaseModel):
     url: str = Field(min_length=1)
     mode: MediaMode = MediaMode.VIDEO
     resolution: str | None = None
+    audio_quality: str | None = None
     audio_language: str | None = None
+    fallback_language_enabled: bool | None = None
+    fallback_language: str | None = None
     container: str | None = None
     audio_format: str | None = None
     subtitles: SubtitlePreferences = Field(default_factory=SubtitlePreferences)
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
+    thumbnail_format: str = "original"
     embed_metadata: bool = False
     output_dir: str = "./downloads"
     output_filename: str | None = None
+    filename_style: str | None = None
     auto: bool = False
     interactive: bool = True
     debug: bool = False
+    ignore_cookies: bool = False
 
 
 class DownloadPlan(BaseModel):
@@ -85,11 +106,13 @@ class DownloadPlan(BaseModel):
     audio_format_id: str | None = None
     container: str | None = None
     audio_format: str | None = None
+    audio_quality: str | None = None
     subtitle_languages: list[str] = Field(default_factory=list)
     subtitle_format: str | None = None
     include_auto_subtitles: bool = False
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
+    thumbnail_format: str = "original"
     embed_metadata: bool = False
     output_dir: str = "./downloads"
     output_filename: str | None = None

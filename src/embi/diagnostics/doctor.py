@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from embi import __version__
 from embi.execution.process import validate_binary
+from embi.execution.ytdlp_adapter import get_available_impersonate_targets
 from embi.planning.validation import ValidationErrorDetail, validate_output_directory
 
 
@@ -45,6 +46,28 @@ def run_diagnostics(
         DiagnosticItem(name="Python", status="OK", detail=platform.python_version()),
         DiagnosticItem(name="yt-dlp", status="OK", detail=yt_dlp.version.__version__),
     ]
+
+    impersonate_targets = get_available_impersonate_targets()
+    if impersonate_targets:
+        preview = ", ".join(impersonate_targets[:6])
+        items.append(
+            DiagnosticItem(
+                name="yt-dlp impersonation (curl-cffi)",
+                status="OK",
+                detail=f"Available ({preview})",
+            )
+        )
+    else:
+        items.append(
+            DiagnosticItem(
+                name="yt-dlp impersonation (curl-cffi)",
+                status="WARNING",
+                detail=(
+                    "curl-cffi unavailable; install yt-dlp[default,curl-cffi] "
+                    "to reduce YouTube 429/403 errors."
+                ),
+            )
+        )
 
     healthy = True
 
