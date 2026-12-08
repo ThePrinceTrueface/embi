@@ -16,7 +16,12 @@ from embi.cli.presentation import (
 )
 from embi.config.manager import ConfigError, ConfigManager
 from embi.config.secrets import SecretStorageError, set_api_key
-from embi.config.settings import CollisionPolicy, EmbiConfig, FilenameStyle
+from embi.config.settings import (
+    CollisionPolicy,
+    DefaultEntrypoint,
+    EmbiConfig,
+    FilenameStyle,
+)
 from embi.diagnostics.doctor import run_diagnostics
 from embi.execution.process import resolve_binary_path, validate_binary
 from embi.planning.models import THUMBNAIL_FORMATS, ThumbnailMode, normalize_thumbnail_format
@@ -574,6 +579,13 @@ def setup_command(
     ai_api_key: str | None = typer.Option(
         None, "--ai-api-key", help="AI API key stored securely in the OS keyring."
     ),
+    default_entrypoint: Annotated[
+        DefaultEntrypoint | None,
+        typer.Option(
+            "--default-entrypoint",
+            help="Default action when 'embi' is run without arguments: tui, help, or chat.",
+        ),
+    ] = None,
     only: Annotated[
         list[SetupSection] | None,
         typer.Option("--only", help="Configure only specific section(s): tools, download, ai."),
@@ -649,6 +661,26 @@ def setup_command(
             ai_api_key=ai_api_key,
             non_interactive=non_interactive,
         )
+
+    if default_entrypoint is not None:
+        config.interaction.default_entrypoint = default_entrypoint
+        render_status(
+            "SUCCESS",
+            f"Default entrypoint: {config.interaction.default_entrypoint.value}",
+        )
+    elif not non_interactive and (only is None or SetupSection.DOWNLOAD in selected):
+        ep_raw = typer.prompt(
+            "Default entrypoint when running 'embi' without arguments (tui, help, chat)",
+            default=config.interaction.default_entrypoint.value,
+        )
+        try:
+            config.interaction.default_entrypoint = DefaultEntrypoint(ep_raw.strip().lower())
+        except ValueError as exc:
+            render_error(
+                "Invalid default entrypoint.",
+                "Expected one of: tui, help, chat.",
+            )
+            raise typer.Exit(code=1) from exc
 
     saved_path = manager.save(config)
     render_success(f"Configuration saved to '{saved_path}'.")

@@ -71,6 +71,7 @@ On Windows, `embi setup` automatically searches both `PATH` and common installat
 | **AI** | `--ai-model TEXT` | Model identifier (auto-suggested per provider) |
 | **AI** | `--ai-base-url URL` | Custom OpenAI-compatible base URL |
 | **AI** | `--ai-api-key TEXT` | AI API key stored securely in the OS keyring |
+| **Interaction** | `--default-entrypoint tui\|help\|chat` | Default action when running `embi` without arguments (default `tui`) |
 
 #### Setup examples
 
@@ -191,6 +192,10 @@ Supported providers out of the box:
 - Any OpenAI-compatible endpoint via `[ai] base_url`
 
 ### Interactive TUI (`tui`)
+
+Running `embi` with no arguments launches the interactive TUI by default (`[interaction] default_entrypoint = "tui"`). You can change this behavior to `help` or `chat` via `embi setup --default-entrypoint <tui|help|chat>` or `embi config edit`.
+
+You can also launch the TUI explicitly:
 
 Launch the full-screen terminal interface (wrapper around Embi AI's download, inspect, AI chat, config, and diagnostics workflows):
 

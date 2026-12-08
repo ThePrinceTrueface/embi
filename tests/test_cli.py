@@ -880,3 +880,55 @@ def test_cli_subtitles_and_thumbnail_commands(
         dl_thumb_plan = exec_mock.call_args.args[0]
         assert dl_thumb_plan.media_type == MediaMode.THUMBNAIL
         assert dl_thumb_plan.thumbnail_format == "png"
+
+
+def test_cli_default_entrypoint_dispatch_and_setup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+
+    # Default (no config file): launches TUI when invoked with no arguments
+    with patch("embi.cli.app.tui_command") as tui_mock:
+        res_default = runner.invoke(app, [])
+    assert res_default.exit_code == 0
+    tui_mock.assert_called_once_with()
+
+    # --help still shows help even when default_entrypoint is 'tui'
+    with patch("embi.cli.app.tui_command") as tui_mock:
+        res_help_flag = runner.invoke(app, ["--help"])
+    assert res_help_flag.exit_code == 0
+    assert "Usage:" in res_help_flag.output
+    tui_mock.assert_not_called()
+
+    # Setup --default-entrypoint help persists to config and shows help on no-args
+    setup_res = runner.invoke(
+        app,
+        [
+            "setup",
+            "--only",
+            "download",
+            "--output-dir",
+            str(tmp_path / "dl"),
+            "--default-entrypoint",
+            "help",
+            "--non-interactive",
+        ],
+    )
+    assert setup_res.exit_code == 0
+    assert 'default_entrypoint = "help"' in cfg_path.read_text(encoding="utf-8")
+
+    with patch("embi.cli.app.tui_command") as tui_mock:
+        res_help = runner.invoke(app, [])
+    assert res_help.exit_code == 0
+    assert "Usage:" in res_help.output
+    tui_mock.assert_not_called()
+
+    # Configured to 'chat': launches chat_command on no-args
+    cfg_path.write_text('[interaction]\ndefault_entrypoint = "chat"\n', encoding="utf-8")
+    with patch("embi.cli.app.chat_command") as chat_mock:
+        res_chat = runner.invoke(app, [])
+    assert res_chat.exit_code == 0
+    chat_mock.assert_called_once_with(
+        prompt=None, non_interactive=False, auto=False, ignore_cookies=False
+    )
