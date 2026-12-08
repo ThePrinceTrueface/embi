@@ -12,6 +12,8 @@ from embi.cli.commands.media import (
     chat_command,
     download_command,
     inspect_command,
+    subtitles_command,
+    thumbnail_command,
 )
 from embi.cli.commands.system import doctor_command, setup_command
 from embi.cli.commands.tui import tui_command
@@ -27,6 +29,8 @@ app = typer.Typer(
 app.add_typer(config_app, name="config")
 app.command(name="download")(download_command)
 app.command(name="audio")(audio_command)
+app.command(name="subtitles")(subtitles_command)
+app.command(name="thumbnail")(thumbnail_command)
 app.command(name="inspect")(inspect_command)
 app.command(name="ask")(ask_command)
 app.command(name="chat")(chat_command)

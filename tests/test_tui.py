@@ -886,3 +886,37 @@ def test_tui_queue_card_displays_and_updates_running_stage(tmp_path: Path) -> No
             assert str(badge.render()) == "RUNNING · MERGING STREAMS"
 
     asyncio.run(_run())
+
+
+def test_tui_subtitle_and_thumbnail_modes_without_switch(tmp_path: Path) -> None:
+    cfg = EmbiConfig()
+    cfg.output.directory = str(tmp_path / "dl")
+
+    async def _run() -> None:
+        app = EmbiTuiApp(config=cfg)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            dl_view = app.query_one("DownloadView")
+            app.query_one("#dl-url", Input).value = "https://youtube.com/watch?v=aux"
+            app.query_one("#dl-mode", Select).value = MediaMode.SUBTITLE.value
+            app.query_one("#dl-sub-langs", Select).value = "fr"
+            app.query_one("#dl-subtitles", Switch).value = False
+            await pilot.pause()
+
+            assert app.query_one("#dl-subtitles", Switch).disabled is True
+            sub_req = dl_view._build_request_from_inputs()  # type: ignore[attr-defined]
+            assert sub_req.mode == MediaMode.SUBTITLE
+            assert sub_req.subtitles.enabled is True
+            assert sub_req.subtitles.languages == ["fr"]
+
+            app.query_one("#dl-mode", Select).value = MediaMode.THUMBNAIL.value
+            app.query_one("#dl-thumb-format", Select).value = "png"
+            await pilot.pause()
+
+            assert app.query_one("#dl-thumbnail", Switch).disabled is True
+            thumb_req = dl_view._build_request_from_inputs()  # type: ignore[attr-defined]
+            assert thumb_req.mode == MediaMode.THUMBNAIL
+            assert thumb_req.thumbnail is True
+            assert thumb_req.thumbnail_format == "png"
+
+    asyncio.run(_run())

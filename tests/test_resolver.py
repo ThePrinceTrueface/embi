@@ -781,3 +781,52 @@ def test_subtitles_warn_when_more_than_two_languages_requested() -> None:
     )
     assert plan.status == PlanStatus.READY
     assert any("3 subtitle languages" in w and "429" in w for w in plan.warnings)
+
+
+def test_subtitle_mode_enables_subtitles_without_switch() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=subonly",
+        subtitles=NormalizedSubtitles(
+            manual={"fr": ["srt"]},
+            availability=AvailabilityState.AVAILABLE,
+        ),
+    )
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            mode=MediaMode.SUBTITLE,
+            subtitles=SubtitlePreferences(enabled=False, languages=["fr"], format="srt"),
+        ),
+        media,
+        EmbiConfig(),
+    )
+
+    assert plan.status == PlanStatus.READY
+    assert plan.media_type == MediaMode.SUBTITLE
+    assert plan.subtitle_languages == ["fr"]
+    assert plan.actions == ["download_subtitles"]
+
+
+def test_thumbnail_mode_uses_best_native_or_requested_format() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=thumbonly",
+        thumbnail_available=AvailabilityState.AVAILABLE,
+    )
+    plan_original = resolve_plan(
+        MediaRequest(url=media.url, mode=MediaMode.THUMBNAIL),
+        media,
+        EmbiConfig(),
+    )
+    assert plan_original.status == PlanStatus.READY
+    assert plan_original.thumbnail is True
+    assert plan_original.thumbnail_mode == ThumbnailMode.SIDECAR
+    assert plan_original.thumbnail_format == "original"
+    assert plan_original.actions == ["download_thumbnail"]
+
+    plan_webp = resolve_plan(
+        MediaRequest(url=media.url, mode=MediaMode.THUMBNAIL, thumbnail_format="webp"),
+        media,
+        EmbiConfig(),
+    )
+    assert plan_webp.status == PlanStatus.READY
+    assert plan_webp.thumbnail_format == "webp"

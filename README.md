@@ -57,6 +57,7 @@ On Windows, `embi setup` automatically searches both `PATH` and common installat
 | **Download** | `--fallback-language TEXT` | Fallback language when requested language is unavailable |
 | **Download** | `-t`, `--thumbnail / --no-thumbnail` | Enable or disable thumbnails by default |
 | **Download** | `--thumbnail-mode embed\|sidecar\|both` | Embed in media (default), save next to media, or both |
+| **Download** | `-tf`, `--thumbnail-format original\|jpg\|png\|webp` | Default thumbnail conversion format (`original` keeps best native) |
 | **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |
 | **Download** | `-sl`, `--subtitle-language TEXT` | Default subtitle language(s) (repeatable) |
 | **Download** | `--cookies TEXT` | Optional `yt-dlp` cookies (`cookies.txt` path or `Cookie` header) |
@@ -99,7 +100,7 @@ uv run embi inspect "https://youtube.com/watch?v=xxxx"
 uv run embi download "https://youtube.com/watch?v=xxxx" -l fr -vf mp4 -t -q 720p -s -sf srt -sl fr
 ```
 
-By default, `-t` / `--thumbnail` embeds the thumbnail directly inside the media file (`--thumbnail-mode embed`). Use `--thumbnail-mode sidecar` to save only a separate image file, or `--thumbnail-mode both` to do both. Language matching is hierarchical (`fr` matches `fr-FR`, `en` matches `en-US`, etc., when the exact tag is unavailable).
+By default, `-t` / `--thumbnail` embeds the thumbnail directly inside the media file (`--thumbnail-mode embed`) and keeps `yt-dlp`'s best native thumbnail quality (`--thumbnail-format original`). Use `--thumbnail-mode sidecar` to save only a separate image file, `--thumbnail-mode both` to do both, or `-tf` / `--thumbnail-format jpg|png|webp` to convert the thumbnail format via FFmpeg. Language matching is hierarchical (`fr` matches `fr-FR`, `en` matches `en-US`, etc., when the exact tag is unavailable).
 
 Automatic mode (applies configured fallback policies without interactive prompts):
 
@@ -131,6 +132,27 @@ uv run embi audio "https://youtube.com/watch?v=xxxx" -af mp3 -l fr --no-thumbnai
 ```
 
 (`embi download "<url>" -a` also defaults to `m4a` in audio-only mode while preserving your configured `audio_language` and `thumbnail` defaults.)
+
+### Dedicated subtitles & thumbnail acquisition (`subtitles`, `thumbnail`)
+
+Download subtitles directly without needing `-s` / `--subtitles`, or fetch the best-quality thumbnail with optional format conversion:
+
+```powershell
+# Subtitles only (subtitles enabled automatically)
+uv run embi subtitles "https://youtube.com/watch?v=xxxx" -sl fr,en -sf srt
+
+# Equivalent via download
+uv run embi download "https://youtube.com/watch?v=xxxx" --subtitles-only -sl fr
+
+# Best native thumbnail offered by yt-dlp
+uv run embi thumbnail "https://youtube.com/watch?v=xxxx"
+
+# Best thumbnail converted to PNG (supports original, jpg, png, webp)
+uv run embi thumbnail "https://youtube.com/watch?v=xxxx" -tf png
+
+# Equivalent via download
+uv run embi download "https://youtube.com/watch?v=xxxx" --thumbnail-only -tf webp
+```
 
 ### AI-assisted natural-language planning (`ask`)
 

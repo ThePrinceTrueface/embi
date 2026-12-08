@@ -627,3 +627,62 @@ def test_adapter_download_fails_with_actionable_429_when_no_media_produced(tmp_p
     assert "429" in res.error
     assert "--cookies" in res.error
     assert "--impersonate" in res.error
+
+
+def test_adapter_download_subtitle_and_thumbnail_modes(tmp_path: Path) -> None:
+    media = NormalizedMedia(
+        id="aux1",
+        title="Aux",
+        url="https://youtube.com/watch?v=aux1",
+    )
+    sub_plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.SUBTITLE,
+        subtitle_languages=["fr"],
+        subtitle_format="srt",
+        output_dir=str(tmp_path),
+        actions=["download_subtitles"],
+    )
+    thumb_plan_orig = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.THUMBNAIL,
+        thumbnail=True,
+        thumbnail_mode=ThumbnailMode.SIDECAR,
+        thumbnail_format="original",
+        output_dir=str(tmp_path),
+        actions=["download_thumbnail"],
+    )
+    thumb_plan_png = thumb_plan_orig.model_copy(update={"thumbnail_format": "png"})
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+    mock_ydl.extract_info.return_value = {"requested_downloads": []}
+
+    temp_dir = tmp_path / "embi_temp"
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        adapter = YtDlpAdapter(temp_dir=temp_dir)
+        adapter.download(sub_plan)
+        sub_opts = ydl_cls.call_args.args[0]
+        assert sub_opts["skip_download"] is True
+        assert sub_opts["writesubtitles"] is True
+        assert sub_opts["writethumbnail"] is False
+        assert "format" not in sub_opts
+
+        adapter.download(thumb_plan_orig)
+        orig_opts = ydl_cls.call_args.args[0]
+        assert orig_opts["skip_download"] is True
+        assert orig_opts["writethumbnail"] is True
+        assert orig_opts["writesubtitles"] is False
+        assert "postprocessors" not in orig_opts
+
+        adapter.download(thumb_plan_png)
+        png_opts = ydl_cls.call_args.args[0]
+        assert png_opts["postprocessors"] == [
+            {
+                "key": "FFmpegThumbnailsConvertor",
+                "format": "png",
+                "when": "after_video",
+            }
+        ]

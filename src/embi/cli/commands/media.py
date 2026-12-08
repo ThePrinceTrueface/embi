@@ -58,6 +58,12 @@ def download_command(
             help="How to handle thumbnail: embed into media (default), sidecar file, or both.",
         ),
     ] = None,
+    thumbnail_format: str | None = typer.Option(
+        None,
+        "--thumbnail-format",
+        "-tf",
+        help="Thumbnail format conversion: original (best native), jpg, png, or webp.",
+    ),
     quality: str | None = typer.Option(
         None, "--quality", "-q", help="Requested video resolution (e.g. 720p, 1080p)."
     ),
@@ -71,6 +77,18 @@ def download_command(
         False, "--audio-only", "-a", help="Download audio stream only."
     ),
     video_only: bool = typer.Option(False, "--video", "-v", help="Download video mode."),
+    subtitles_only: bool = typer.Option(
+        False,
+        "--subtitles-only",
+        "-so",
+        help="Download subtitles only (enables subtitles without requiring -s).",
+    ),
+    thumbnail_only: bool = typer.Option(
+        False,
+        "--thumbnail-only",
+        "-to",
+        help="Download best-quality thumbnail only.",
+    ),
     subtitle_languages: Annotated[
         list[str] | None,
         typer.Option("--subtitle-language", "-sl", help="Requested subtitle language(s)."),
@@ -135,11 +153,14 @@ def download_command(
             audio_format=audio_format,
             thumbnail=thumbnail,
             thumbnail_mode=thumbnail_mode,
+            thumbnail_format=thumbnail_format,
             quality=quality,
             subtitles=subtitles,
             subtitle_format=subtitle_format,
             audio_only=audio_only,
             video_only=video_only,
+            subtitles_only=subtitles_only,
+            thumbnail_only=thumbnail_only,
             subtitle_languages=subtitle_languages,
             subtitles_auto=subtitles_auto,
             output_filename=output_filename,
@@ -191,6 +212,12 @@ def audio_command(
             help="How to handle thumbnail: embed into media (default), sidecar file, or both.",
         ),
     ] = None,
+    thumbnail_format: str | None = typer.Option(
+        None,
+        "--thumbnail-format",
+        "-tf",
+        help="Thumbnail format conversion: original (best native), jpg, png, or webp.",
+    ),
     output_filename: str | None = typer.Option(
         None, "--output", "-o", help="Output filename (without path separators)."
     ),
@@ -233,6 +260,7 @@ def audio_command(
             audio_format=audio_format,
             thumbnail=True if thumbnail is None else thumbnail,
             thumbnail_mode=thumbnail_mode,
+            thumbnail_format=thumbnail_format,
             audio_only=True,
             output_filename=output_filename,
             output_dir=output_dir,
@@ -274,6 +302,152 @@ def _resolve_download_config(
     if ignore_subtitle_errors is not None:
         updates["ignore_subtitle_errors"] = ignore_subtitle_errors
     return config.download.model_copy(update=updates) if updates else config.download
+
+
+def subtitles_command(
+    url: str = typer.Argument(..., help="Media URL to download subtitles from."),
+    subtitle_languages: Annotated[
+        list[str] | None,
+        typer.Option("--subtitle-language", "-sl", help="Requested subtitle language(s)."),
+    ] = None,
+    subtitle_format: str | None = typer.Option(
+        None, "--subtitle-format", "-sf", help="Subtitle output format (e.g. srt, vtt)."
+    ),
+    subtitles_auto: bool | None = typer.Option(
+        None, "--subtitles-auto/--no-subtitles-auto", "-sa", help="Permit automatic subtitles."
+    ),
+    output_filename: str | None = typer.Option(
+        None, "--output", "-o", help="Output filename (without path separators)."
+    ),
+    output_dir: str | None = typer.Option(None, "--path", "-p", help="Destination directory."),
+    non_interactive: bool = typer.Option(
+        False, "--non-interactive", "-n", help="Disable interactive prompts."
+    ),
+    auto: bool = typer.Option(
+        False, "--auto", help="Apply configured fallback policies without prompting."
+    ),
+    ignore_cookies: bool = typer.Option(
+        False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
+    ),
+    impersonate: str | None = typer.Option(
+        None,
+        "--impersonate",
+        help="Browser impersonation target (e.g. chrome, or 'none' to disable).",
+    ),
+    sleep_subtitles: Annotated[
+        float | None,
+        typer.Option(
+            "--sleep-subtitles",
+            min=0.0,
+            max=120.0,
+            help="Seconds to wait before each subtitle download.",
+        ),
+    ] = None,
+    sleep_interval: Annotated[
+        float | None,
+        typer.Option(
+            "--sleep-interval",
+            min=0.0,
+            max=120.0,
+            help="Seconds to wait before each media download.",
+        ),
+    ] = None,
+    debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
+) -> None:
+    """Download subtitles only (subtitles are enabled automatically)."""
+    try:
+        config = ConfigManager().load()
+        request = build_media_request(
+            url=url,
+            config=config,
+            subtitles=True,
+            subtitles_only=True,
+            subtitle_languages=subtitle_languages,
+            subtitle_format=subtitle_format,
+            subtitles_auto=subtitles_auto,
+            output_filename=output_filename,
+            output_dir=output_dir,
+            non_interactive=non_interactive,
+            auto=auto,
+            debug=debug,
+            ignore_cookies=ignore_cookies,
+        )
+    except (ConfigError, ValidationErrorDetail) as exc:
+        render_error("Invalid subtitles request.", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    effective_download = _resolve_download_config(
+        config,
+        impersonate=impersonate,
+        sleep_subtitles=sleep_subtitles,
+        sleep_interval=sleep_interval,
+    )
+    _execute_media_request(request, config, download_config=effective_download)
+
+
+def thumbnail_command(
+    url: str = typer.Argument(..., help="Media URL to download the best thumbnail from."),
+    thumbnail_format: str | None = typer.Option(
+        None,
+        "--thumbnail-format",
+        "-tf",
+        help="Thumbnail format conversion: original (best native), jpg, png, or webp.",
+    ),
+    output_filename: str | None = typer.Option(
+        None, "--output", "-o", help="Output filename (without path separators)."
+    ),
+    output_dir: str | None = typer.Option(None, "--path", "-p", help="Destination directory."),
+    non_interactive: bool = typer.Option(
+        False, "--non-interactive", "-n", help="Disable interactive prompts."
+    ),
+    auto: bool = typer.Option(
+        False, "--auto", help="Apply configured fallback policies without prompting."
+    ),
+    ignore_cookies: bool = typer.Option(
+        False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
+    ),
+    impersonate: str | None = typer.Option(
+        None,
+        "--impersonate",
+        help="Browser impersonation target (e.g. chrome, or 'none' to disable).",
+    ),
+    sleep_interval: Annotated[
+        float | None,
+        typer.Option(
+            "--sleep-interval",
+            min=0.0,
+            max=120.0,
+            help="Seconds to wait before each media download.",
+        ),
+    ] = None,
+    debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
+) -> None:
+    """Download the best-quality thumbnail only, with optional format conversion."""
+    try:
+        config = ConfigManager().load()
+        request = build_media_request(
+            url=url,
+            config=config,
+            thumbnail=True,
+            thumbnail_only=True,
+            thumbnail_format=thumbnail_format,
+            output_filename=output_filename,
+            output_dir=output_dir,
+            non_interactive=non_interactive,
+            auto=auto,
+            debug=debug,
+            ignore_cookies=ignore_cookies,
+        )
+    except (ConfigError, ValidationErrorDetail) as exc:
+        render_error("Invalid thumbnail request.", str(exc))
+        raise typer.Exit(code=1) from exc
+
+    effective_download = _resolve_download_config(
+        config,
+        impersonate=impersonate,
+        sleep_interval=sleep_interval,
+    )
+    _execute_media_request(request, config, download_config=effective_download)
 
 
 def _execute_media_request(

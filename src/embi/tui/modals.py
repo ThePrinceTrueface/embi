@@ -9,13 +9,20 @@ from textual.widgets import Button, Label, Select, Static, Switch
 
 from embi.config.settings import CollisionPolicy
 from embi.execution.temp_files import format_size
-from embi.planning.models import DownloadPlan, MediaMode, MediaRequest, ThumbnailMode
+from embi.planning.models import (
+    DownloadPlan,
+    MediaMode,
+    MediaRequest,
+    ThumbnailMode,
+    normalize_thumbnail_format,
+)
 from embi.tui.choices import (
     AUDIO_FORMAT_OPTIONS,
     AUDIO_QUALITY_OPTIONS,
     FILENAME_STYLE_OPTIONS,
     LANGUAGE_OPTIONS,
     SUBTITLE_LANGUAGE_OPTIONS,
+    THUMBNAIL_FORMAT_OPTIONS,
     VIDEO_CONTAINER_OPTIONS,
     VIDEO_QUALITY_OPTIONS,
     options_with_value,
@@ -188,6 +195,8 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
                             [
                                 ("Video", MediaMode.VIDEO.value),
                                 ("Audio only", MediaMode.AUDIO.value),
+                                ("Subtitle only", MediaMode.SUBTITLE.value),
+                                ("Thumbnail only", MediaMode.THUMBNAIL.value),
                             ],
                             value=req.mode.value,
                             allow_blank=False,
@@ -281,6 +290,13 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
                             allow_blank=False,
                             id="item-thumb-mode",
                         )
+                    with Vertical(classes="col"):
+                        yield Select(
+                            options_with_value(THUMBNAIL_FORMAT_OPTIONS, req.thumbnail_format),
+                            value=req.thumbnail_format or "original",
+                            allow_blank=False,
+                            id="item-thumb-format",
+                        )
                     with Horizontal(classes="switch-row"):
                         yield Switch(value=req.subtitles.enabled, id="item-subtitles")
                         yield Label("Subtitles", classes="switch-label")
@@ -299,11 +315,11 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
             self.dismiss(None)
             return
         mode_val = str(self.query_one("#item-mode", Select).value)
-        audio_only = mode_val == MediaMode.AUDIO.value
+        mode = MediaMode(mode_val)
         sub_raw = str(self.query_one("#item-sub-langs", Select).value or "").strip()
         sub_langs = [part.strip() for part in sub_raw.split(",") if part.strip()]
         updated = self._request.model_copy(deep=True)
-        updated.mode = MediaMode.AUDIO if audio_only else MediaMode.VIDEO
+        updated.mode = mode
         updated.resolution = str(self.query_one("#item-quality", Select).value)
         updated.audio_quality = str(self.query_one("#item-audio-quality", Select).value)
         updated.container = str(self.query_one("#item-container", Select).value).lower()
@@ -314,11 +330,20 @@ class ItemSettingsModal(ModalScreen[MediaRequest | None]):
         ).value
         updated.fallback_language = str(self.query_one("#item-lang-fallback", Select).value)
         updated.filename_style = str(self.query_one("#item-filename-style", Select).value)
-        updated.thumbnail = self.query_one("#item-thumbnail", Switch).value
-        updated.thumbnail_mode = ThumbnailMode(
-            str(self.query_one("#item-thumb-mode", Select).value)
+        updated.thumbnail = (
+            True if mode == MediaMode.THUMBNAIL else self.query_one("#item-thumbnail", Switch).value
         )
-        updated.subtitles.enabled = self.query_one("#item-subtitles", Switch).value
+        updated.thumbnail_mode = (
+            ThumbnailMode.SIDECAR
+            if mode == MediaMode.THUMBNAIL
+            else ThumbnailMode(str(self.query_one("#item-thumb-mode", Select).value))
+        )
+        updated.thumbnail_format = normalize_thumbnail_format(
+            str(self.query_one("#item-thumb-format", Select).value)
+        )
+        updated.subtitles.enabled = (
+            True if mode == MediaMode.SUBTITLE else self.query_one("#item-subtitles", Switch).value
+        )
         updated.subtitles.languages = sub_langs
         updated.auto = self.query_one("#item-auto", Switch).value
         self.dismiss(updated)

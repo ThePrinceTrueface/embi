@@ -255,24 +255,30 @@ def render_format_table(media: NormalizedMedia) -> None:
 
 def render_plan(plan: DownloadPlan) -> None:
     """Render a structured DownloadPlan summary."""
+    thumb_summary = (
+        f"yes ({plan.thumbnail_mode.value}, {plan.thumbnail_format})" if plan.thumbnail else "no"
+    )
     rows: list[tuple[str, str]] = [
         ("Mode", plan.media_type.value),
-        ("Video format", plan.video_format_id or "none"),
-        ("Audio format", plan.audio_format_id or "embedded/default"),
-        ("Container", plan.container or "default"),
+        *(
+            [
+                ("Video format", plan.video_format_id or "none"),
+                ("Audio format", plan.audio_format_id or "embedded/default"),
+                ("Container", plan.container or "default"),
+            ]
+            if plan.media_type not in {MediaMode.SUBTITLE, MediaMode.THUMBNAIL}
+            else []
+        ),
         *(
             [("Audio format", plan.audio_format or "m4a")]
-            if plan.media_type.value == "audio"
+            if plan.media_type == MediaMode.AUDIO
             else []
         ),
         (
             "Subtitles",
             ", ".join(plan.subtitle_languages) if plan.subtitle_languages else "no",
         ),
-        (
-            "Thumbnail",
-            f"yes ({plan.thumbnail_mode.value})" if plan.thumbnail else "no",
-        ),
+        ("Thumbnail", thumb_summary),
         ("Output dir", plan.output_dir),
         ("Resolution level", plan.resolution_level.value),
         ("Status", plan.status.value.upper()),

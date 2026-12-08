@@ -10,6 +10,21 @@ class MediaMode(StrEnum):
 
     VIDEO = "video"
     AUDIO = "audio"
+    SUBTITLE = "subtitle"
+    THUMBNAIL = "thumbnail"
+
+
+THUMBNAIL_FORMATS: tuple[str, ...] = ("original", "jpg", "png", "webp")
+
+
+def normalize_thumbnail_format(value: str | None) -> str:
+    """Normalize a thumbnail format string, defaulting empty values to 'original'."""
+    cleaned = (value or "original").strip().lower()
+    if not cleaned:
+        return "original"
+    if cleaned == "jpeg":
+        return "jpg"
+    return cleaned
 
 
 class SubtitleSourcePolicy(StrEnum):
@@ -70,6 +85,7 @@ class MediaRequest(BaseModel):
     subtitles: SubtitlePreferences = Field(default_factory=SubtitlePreferences)
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
+    thumbnail_format: str = "original"
     embed_metadata: bool = False
     output_dir: str = "./downloads"
     output_filename: str | None = None
@@ -96,6 +112,7 @@ class DownloadPlan(BaseModel):
     include_auto_subtitles: bool = False
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
+    thumbnail_format: str = "original"
     embed_metadata: bool = False
     output_dir: str = "./downloads"
     output_filename: str | None = None

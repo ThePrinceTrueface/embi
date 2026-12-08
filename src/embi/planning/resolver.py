@@ -7,12 +7,14 @@ from embi.media.models import AvailabilityState, NormalizedFormat, NormalizedMed
 from embi.planning.fallback import resolve_subtitles_with_fallback, resolve_video_with_fallback
 from embi.planning.language import resolve_matching_languages
 from embi.planning.models import (
+    THUMBNAIL_FORMATS,
     DownloadPlan,
     MediaMode,
     MediaRequest,
     PlanStatus,
     ResolutionLevel,
     ThumbnailMode,
+    normalize_thumbnail_format,
 )
 
 _LEVEL_RANK: dict[ResolutionLevel, int] = {
@@ -192,6 +194,169 @@ def _filter_compatible_video_media(
     return media.model_copy(update={"formats": [*compatible, *audio_only_formats]}), None
 
 
+def _finalize_confirmation_status(
+    overall_level: ResolutionLevel,
+    request: MediaRequest,
+    cfg: EmbiConfig,
+    *,
+    media_url: str,
+    deviations: list[str],
+) -> tuple[PlanStatus, bool, DownloadPlan | None]:
+    """Determine final PlanStatus or return an INFEASIBLE plan if confirmation is blocked."""
+    if overall_level == ResolutionLevel.MATERIAL_COMPROMISE and not request.auto:
+        if request.interactive and cfg.interaction.fallback_confirmation:
+            return PlanStatus.NEEDS_CONFIRMATION, True, None
+        if not request.interactive:
+            return (
+                PlanStatus.INFEASIBLE,
+                False,
+                DownloadPlan(
+                    status=PlanStatus.INFEASIBLE,
+                    url=media_url,
+                    media_type=request.mode,
+                    output_dir=request.output_dir,
+                    output_filename=request.output_filename,
+                    resolution_level=ResolutionLevel.MATERIAL_COMPROMISE,
+                    deviations=deviations,
+                    reason=(
+                        "Material compromise requires confirmation, "
+                        "but non-interactive mode is active."
+                    ),
+                ),
+            )
+    return PlanStatus.READY, False, None
+
+
+def _resolve_subtitle_plan(
+    request: MediaRequest,
+    media: NormalizedMedia,
+    cfg: EmbiConfig,
+) -> DownloadPlan:
+    """Resolve a subtitle-only plan, enabling subtitles regardless of the subtitles switch."""
+    effective_fallback_enabled = (
+        request.fallback_language_enabled
+        if request.fallback_language_enabled is not None
+        else cfg.download.fallback_language_enabled
+    )
+    effective_fallback_lang = (
+        request.fallback_language
+        if request.fallback_language is not None
+        else cfg.download.fallback_language
+    )
+    forced_subtitles = request.subtitles.model_copy(
+        update={
+            "enabled": True,
+            "languages": list(request.subtitles.languages) or list(cfg.subtitles.languages),
+        }
+    )
+    if not forced_subtitles.languages:
+        return DownloadPlan(
+            status=PlanStatus.INFEASIBLE,
+            url=media.url,
+            media_type=MediaMode.SUBTITLE,
+            output_dir=request.output_dir,
+            output_filename=request.output_filename,
+            resolution_level=ResolutionLevel.IMPOSSIBLE,
+            reason="Subtitle mode requires at least one subtitle language.",
+        )
+
+    forced_request = request.model_copy(update={"subtitles": forced_subtitles})
+    sub_outcome = resolve_subtitles_with_fallback(
+        media,
+        forced_request,
+        cfg.subtitles,
+        fallback_language=effective_fallback_lang,
+        fallback_enabled=effective_fallback_enabled,
+    )
+    if sub_outcome.level == ResolutionLevel.IMPOSSIBLE or not sub_outcome.languages:
+        return DownloadPlan(
+            status=PlanStatus.INFEASIBLE,
+            url=media.url,
+            media_type=MediaMode.SUBTITLE,
+            output_dir=request.output_dir,
+            output_filename=request.output_filename,
+            resolution_level=ResolutionLevel.IMPOSSIBLE,
+            reason=sub_outcome.reason or "No matching subtitles are available for this media.",
+        )
+
+    status, requires_confirmation, blocked_plan = _finalize_confirmation_status(
+        sub_outcome.level,
+        forced_request,
+        cfg,
+        media_url=media.url,
+        deviations=sub_outcome.deviations,
+    )
+    if blocked_plan is not None:
+        return blocked_plan
+
+    return DownloadPlan(
+        status=status,
+        url=media.url,
+        media_type=MediaMode.SUBTITLE,
+        subtitle_languages=sub_outcome.languages,
+        subtitle_format=forced_subtitles.format,
+        include_auto_subtitles=sub_outcome.include_auto,
+        thumbnail=False,
+        thumbnail_mode=ThumbnailMode.SIDECAR,
+        thumbnail_format="original",
+        output_dir=request.output_dir,
+        output_filename=request.output_filename,
+        actions=["download_subtitles"],
+        warnings=list(sub_outcome.warnings),
+        deviations=list(sub_outcome.deviations),
+        resolution_level=sub_outcome.level,
+        requires_confirmation=requires_confirmation,
+    )
+
+
+def _resolve_thumbnail_plan(
+    request: MediaRequest,
+    media: NormalizedMedia,
+    cfg: EmbiConfig,
+) -> DownloadPlan:
+    """Resolve a thumbnail-only plan using the best native thumbnail and optional conversion."""
+    if media.thumbnail_available == AvailabilityState.UNAVAILABLE:
+        return DownloadPlan(
+            status=PlanStatus.INFEASIBLE,
+            url=media.url,
+            media_type=MediaMode.THUMBNAIL,
+            output_dir=request.output_dir,
+            output_filename=request.output_filename,
+            resolution_level=ResolutionLevel.IMPOSSIBLE,
+            reason="Thumbnail requested but none is available from source.",
+        )
+
+    thumb_fmt = normalize_thumbnail_format(
+        request.thumbnail_format or cfg.download.thumbnail_format
+    )
+    if thumb_fmt not in THUMBNAIL_FORMATS:
+        return DownloadPlan(
+            status=PlanStatus.INFEASIBLE,
+            url=media.url,
+            media_type=MediaMode.THUMBNAIL,
+            output_dir=request.output_dir,
+            output_filename=request.output_filename,
+            resolution_level=ResolutionLevel.IMPOSSIBLE,
+            reason=(
+                f"Unsupported thumbnail format '{thumb_fmt}'. "
+                f"Expected one of: {', '.join(THUMBNAIL_FORMATS)}."
+            ),
+        )
+
+    return DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.THUMBNAIL,
+        thumbnail=True,
+        thumbnail_mode=ThumbnailMode.SIDECAR,
+        thumbnail_format=thumb_fmt,
+        output_dir=request.output_dir,
+        output_filename=request.output_filename,
+        actions=["download_thumbnail"],
+        resolution_level=ResolutionLevel.EXACT_MATCH,
+    )
+
+
 def resolve_plan(
     request: MediaRequest,
     media: NormalizedMedia,
@@ -199,6 +364,10 @@ def resolve_plan(
 ) -> DownloadPlan:
     """Resolve user preferences against NormalizedMedia using deterministic policies."""
     cfg = config if config is not None else EmbiConfig()
+    if request.mode == MediaMode.SUBTITLE:
+        return _resolve_subtitle_plan(request, media, cfg)
+    if request.mode == MediaMode.THUMBNAIL:
+        return _resolve_thumbnail_plan(request, media, cfg)
     actions: list[str] = []
     warnings: list[str] = []
     deviations: list[str] = []
@@ -364,25 +533,19 @@ def resolve_plan(
         if resolved_thumb_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}:
             actions.append("embed_thumbnail")
 
-    requires_confirmation = False
-    status = PlanStatus.READY
-    if overall_level == ResolutionLevel.MATERIAL_COMPROMISE and not request.auto:
-        if request.interactive and cfg.interaction.fallback_confirmation:
-            requires_confirmation = True
-            status = PlanStatus.NEEDS_CONFIRMATION
-        elif not request.interactive:
-            return DownloadPlan(
-                status=PlanStatus.INFEASIBLE,
-                url=media.url,
-                media_type=request.mode,
-                output_dir=request.output_dir,
-                output_filename=request.output_filename,
-                resolution_level=ResolutionLevel.MATERIAL_COMPROMISE,
-                deviations=deviations,
-                reason=(
-                    "Material compromise requires confirmation, but non-interactive mode is active."
-                ),
-            )
+    status, requires_confirmation, blocked_plan = _finalize_confirmation_status(
+        overall_level,
+        request,
+        cfg,
+        media_url=media.url,
+        deviations=deviations,
+    )
+    if blocked_plan is not None:
+        return blocked_plan
+
+    resolved_thumb_format = normalize_thumbnail_format(
+        request.thumbnail_format or cfg.download.thumbnail_format
+    )
 
     return DownloadPlan(
         status=status,
@@ -398,6 +561,7 @@ def resolve_plan(
         include_auto_subtitles=sub_outcome.include_auto,
         thumbnail=include_thumbnail,
         thumbnail_mode=resolved_thumb_mode,
+        thumbnail_format=resolved_thumb_format,
         embed_metadata=request.embed_metadata,
         output_dir=request.output_dir,
         output_filename=request.output_filename,

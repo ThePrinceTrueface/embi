@@ -46,6 +46,7 @@ class DownloadConfig(BaseModel):
     fallback_language: str = "original"
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
+    thumbnail_format: str = "original"
     cookies: str = ""
     impersonate: str = "chrome"
     sleep_requests: float = Field(default=0.75, ge=0.0, le=60.0)
