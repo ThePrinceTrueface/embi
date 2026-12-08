@@ -24,7 +24,7 @@ from embi.cli.presentation import (
     render_status,
 )
 from embi.config.manager import ConfigError, ConfigManager
-from embi.config.settings import CollisionPolicy, EmbiConfig
+from embi.config.settings import CollisionPolicy, DownloadConfig, EmbiConfig
 from embi.execution.executor import DownloadExecutor
 from embi.execution.process import validate_binary
 from embi.execution.ytdlp_adapter import YtDlpError, describe_download_stage
@@ -94,6 +94,34 @@ def download_command(
     ignore_cookies: bool = typer.Option(
         False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
     ),
+    impersonate: str | None = typer.Option(
+        None,
+        "--impersonate",
+        help="Browser impersonation target (e.g. chrome, or 'none' to disable).",
+    ),
+    sleep_subtitles: Annotated[
+        float | None,
+        typer.Option(
+            "--sleep-subtitles",
+            min=0.0,
+            max=120.0,
+            help="Seconds to wait before each subtitle download.",
+        ),
+    ] = None,
+    sleep_interval: Annotated[
+        float | None,
+        typer.Option(
+            "--sleep-interval",
+            min=0.0,
+            max=120.0,
+            help="Seconds to wait before each media download.",
+        ),
+    ] = None,
+    ignore_subtitle_errors: bool | None = typer.Option(
+        None,
+        "--ignore-subtitle-errors/--no-ignore-subtitle-errors",
+        help="Keep main video/audio if subtitle retrieval fails (e.g. HTTP 429).",
+    ),
     debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
 ) -> None:
     """Download media from a supported URL."""
@@ -126,7 +154,14 @@ def download_command(
         render_error("Invalid download request.", str(exc))
         raise typer.Exit(code=1) from exc
 
-    _execute_media_request(request, config)
+    effective_download = _resolve_download_config(
+        config,
+        impersonate=impersonate,
+        sleep_subtitles=sleep_subtitles,
+        sleep_interval=sleep_interval,
+        ignore_subtitle_errors=ignore_subtitle_errors,
+    )
+    _execute_media_request(request, config, download_config=effective_download)
 
 
 def audio_command(
@@ -172,6 +207,20 @@ def audio_command(
     ignore_cookies: bool = typer.Option(
         False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
     ),
+    impersonate: str | None = typer.Option(
+        None,
+        "--impersonate",
+        help="Browser impersonation target (e.g. chrome, or 'none' to disable).",
+    ),
+    sleep_interval: Annotated[
+        float | None,
+        typer.Option(
+            "--sleep-interval",
+            min=0.0,
+            max=120.0,
+            help="Seconds to wait before each media download.",
+        ),
+    ] = None,
     debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
 ) -> None:
     """Download audio only (defaults to original track, m4a format, and embedded thumbnail)."""
@@ -197,16 +246,49 @@ def audio_command(
         render_error("Invalid audio request.", str(exc))
         raise typer.Exit(code=1) from exc
 
-    _execute_media_request(request, config)
+    effective_download = _resolve_download_config(
+        config,
+        impersonate=impersonate,
+        sleep_interval=sleep_interval,
+    )
+    _execute_media_request(request, config, download_config=effective_download)
 
 
-def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
+def _resolve_download_config(
+    config: EmbiConfig,
+    *,
+    impersonate: str | None = None,
+    sleep_subtitles: float | None = None,
+    sleep_interval: float | None = None,
+    ignore_subtitle_errors: bool | None = None,
+) -> DownloadConfig:
+    """Return a DownloadConfig with any CLI network/resilience overrides applied."""
+    updates: dict[str, object] = {}
+    if impersonate is not None:
+        cleaned = impersonate.strip()
+        updates["impersonate"] = "" if cleaned.lower() in {"none", "off", "false"} else cleaned
+    if sleep_subtitles is not None:
+        updates["sleep_subtitles"] = sleep_subtitles
+    if sleep_interval is not None:
+        updates["sleep_interval"] = sleep_interval
+    if ignore_subtitle_errors is not None:
+        updates["ignore_subtitle_errors"] = ignore_subtitle_errors
+    return config.download.model_copy(update=updates) if updates else config.download
+
+
+def _execute_media_request(
+    request: MediaRequest,
+    config: EmbiConfig,
+    *,
+    download_config: DownloadConfig | None = None,
+) -> None:
     """Inspect media, build/confirm a plan, and execute the download."""
     render_header(APP_NAME, "Media inspection & planning")
     render_status("CHECK", f"Inspecting {request.url}")
 
-    active_cookies = None if request.ignore_cookies else config.download.cookies
-    inspector = MediaInspector(cookies=active_cookies)
+    effective_download = download_config or config.download
+    active_cookies = "" if request.ignore_cookies else effective_download.cookies
+    inspector = MediaInspector(cookies=active_cookies, download_config=effective_download)
     try:
         media = inspector.inspect(request.url)
     except YtDlpError as exc:
@@ -229,7 +311,7 @@ def _execute_media_request(request: MediaRequest, config: EmbiConfig) -> None:
         plan.status = PlanStatus.READY
 
     render_download_media_info(media, plan)
-    executor = DownloadExecutor(cookies=active_cookies)
+    executor = DownloadExecutor(cookies=active_cookies, download_config=effective_download)
     with Progress(
         TextColumn("[bold primary]{task.description}"),
         BarColumn(),
@@ -290,6 +372,11 @@ def inspect_command(
     ignore_cookies: bool = typer.Option(
         False, "--ignore-cookies", help="Ignore configured yt-dlp cookies for this request."
     ),
+    impersonate: str | None = typer.Option(
+        None,
+        "--impersonate",
+        help="Browser impersonation target (e.g. chrome, or 'none' to disable).",
+    ),
     debug: bool = typer.Option(False, "--debug", "-d", help="Enable diagnostic/debug output."),
 ) -> None:
     """Inspect available formats, audio tracks, and subtitles for a URL."""
@@ -303,8 +390,9 @@ def inspect_command(
     render_header(APP_NAME, "Media inspection")
     render_status("CHECK", f"Inspecting {validated_url}")
 
-    active_cookies = None if ignore_cookies else config.download.cookies
-    inspector = MediaInspector(cookies=active_cookies)
+    effective_download = _resolve_download_config(config, impersonate=impersonate)
+    active_cookies = "" if ignore_cookies else effective_download.cookies
+    inspector = MediaInspector(cookies=active_cookies, download_config=effective_download)
     try:
         media = inspector.inspect(validated_url)
     except YtDlpError as exc:
@@ -339,8 +427,8 @@ def ask_command(
     render_header(APP_NAME, "AI planning")
     render_status("CHECK", "Interpreting request and inspecting media...")
 
-    active_cookies = None if ignore_cookies else config.download.cookies
-    inspector = MediaInspector(cookies=active_cookies)
+    active_cookies = "" if ignore_cookies else config.download.cookies
+    inspector = MediaInspector(cookies=active_cookies, download_config=config.download)
     registry = ToolRegistry(inspector=inspector, config=config)
     orchestrator = AIOrchestrator(provider=provider, registry=registry, config=config)
 
@@ -387,7 +475,7 @@ def ask_command(
         raise typer.Exit(code=0)
 
     render_download_media_info(outcome.media, plan)
-    executor = DownloadExecutor(cookies=active_cookies)
+    executor = DownloadExecutor(cookies=active_cookies, download_config=config.download)
     try:
         ffmpeg_ok = validate_binary("ffmpeg", config.tools.ffmpeg_path).available
         result = executor.execute(
@@ -475,9 +563,9 @@ def chat_command(
         raise typer.Exit(code=1) from exc
 
     interactive = not non_interactive and config.interaction.mode == "interactive"
-    active_cookies = None if ignore_cookies else config.download.cookies
-    inspector = MediaInspector(cookies=active_cookies)
-    executor = DownloadExecutor(cookies=active_cookies)
+    active_cookies = "" if ignore_cookies else config.download.cookies
+    inspector = MediaInspector(cookies=active_cookies, download_config=config.download)
+    executor = DownloadExecutor(cookies=active_cookies, download_config=config.download)
     registry = ToolRegistry(
         inspector=inspector,
         config=config,

@@ -1,5 +1,6 @@
 """Media Inspector service orchestrating yt-dlp inspection and normalization."""
 
+from embi.config.settings import DownloadConfig
 from embi.execution.ytdlp_adapter import YtDlpAdapter
 from embi.media.models import NormalizedMedia
 from embi.media.normalizer import normalize_extractor_info
@@ -13,8 +14,18 @@ class MediaInspector:
         adapter: YtDlpAdapter | None = None,
         *,
         cookies: str | None = None,
+        download_config: DownloadConfig | None = None,
     ) -> None:
-        self.adapter = adapter if adapter is not None else YtDlpAdapter(cookies=cookies)
+        if adapter is not None:
+            self.adapter = adapter
+        elif download_config is not None:
+            self.adapter = YtDlpAdapter(
+                cookies=cookies if cookies is not None else download_config.cookies,
+                impersonate=download_config.impersonate,
+                sleep_requests=download_config.sleep_requests,
+            )
+        else:
+            self.adapter = YtDlpAdapter(cookies=cookies)
 
     def inspect(self, url: str, *, ignore_cookies: bool = False) -> NormalizedMedia:
         """Inspect a URL without downloading and return normalized metadata."""

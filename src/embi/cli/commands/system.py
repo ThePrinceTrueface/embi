@@ -96,6 +96,10 @@ def _configure_download(
     subtitles: bool | None,
     subtitle_languages: list[str] | None,
     cookies: str | None,
+    impersonate: str | None,
+    sleep_subtitles: float | None,
+    sleep_interval: float | None,
+    ignore_subtitle_errors: bool | None,
     max_parallel: int | None,
     non_interactive: bool,
 ) -> None:
@@ -133,6 +137,18 @@ def _configure_download(
         subtitle_languages if subtitle_languages is not None else list(config.subtitles.languages)
     )
     resolved_cookies = cookies if cookies is not None else config.download.cookies
+    resolved_impersonate = impersonate if impersonate is not None else config.download.impersonate
+    resolved_sleep_subtitles = (
+        sleep_subtitles if sleep_subtitles is not None else config.download.sleep_subtitles
+    )
+    resolved_sleep_interval = (
+        sleep_interval if sleep_interval is not None else config.download.sleep_interval
+    )
+    resolved_ignore_sub_errors = (
+        ignore_subtitle_errors
+        if ignore_subtitle_errors is not None
+        else config.download.ignore_subtitle_errors
+    )
     resolved_max_parallel = (
         max_parallel if max_parallel is not None else config.download.max_parallel
     )
@@ -231,6 +247,28 @@ def _configure_download(
                 default=resolved_cookies,
                 show_default=bool(resolved_cookies),
             )
+        if impersonate is None:
+            resolved_impersonate = typer.prompt(
+                "Browser impersonation target for yt-dlp (e.g. chrome, or 'none' to disable)",
+                default=resolved_impersonate or "none",
+            )
+        if sleep_subtitles is None:
+            resolved_sleep_subtitles = typer.prompt(
+                "Seconds to wait before each subtitle request (0-120)",
+                default=resolved_sleep_subtitles,
+                type=float,
+            )
+        if sleep_interval is None:
+            resolved_sleep_interval = typer.prompt(
+                "Seconds to wait before each media download (0-120)",
+                default=resolved_sleep_interval,
+                type=float,
+            )
+        if ignore_subtitle_errors is None:
+            resolved_ignore_sub_errors = typer.confirm(
+                "Keep main video/audio if subtitle retrieval fails (e.g. HTTP 429)?",
+                default=resolved_ignore_sub_errors,
+            )
         if max_parallel is None:
             resolved_max_parallel = typer.prompt(
                 "Max parallel TUI downloads (1-5)",
@@ -238,6 +276,16 @@ def _configure_download(
                 type=int,
             )
 
+    if not 0.0 <= float(resolved_sleep_subtitles) <= 120.0:
+        render_error(
+            "Invalid sleep_subtitles value.", "Expected a number between 0 and 120 seconds."
+        )
+        raise typer.Exit(code=1)
+    if not 0.0 <= float(resolved_sleep_interval) <= 120.0:
+        render_error(
+            "Invalid sleep_interval value.", "Expected a number between 0 and 120 seconds."
+        )
+        raise typer.Exit(code=1)
     if not 1 <= int(resolved_max_parallel) <= 5:
         render_error("Invalid max parallel value.", "Expected an integer between 1 and 5.")
         raise typer.Exit(code=1)
@@ -262,7 +310,14 @@ def _configure_download(
     config.download.thumbnail_mode = resolved_thumb_mode
     config.subtitles.enabled = resolved_subs
     config.subtitles.languages = resolved_sub_langs
+    clean_impersonate = resolved_impersonate.strip()
     config.download.cookies = resolved_cookies.strip()
+    config.download.impersonate = (
+        "" if clean_impersonate.lower() in {"none", "off", "false"} else clean_impersonate
+    )
+    config.download.sleep_subtitles = float(resolved_sleep_subtitles)
+    config.download.sleep_interval = float(resolved_sleep_interval)
+    config.download.ignore_subtitle_errors = resolved_ignore_sub_errors
     config.download.max_parallel = int(resolved_max_parallel)
 
     render_status(
@@ -443,6 +498,34 @@ def setup_command(
         "--cookies",
         help="Optional yt-dlp cookies (path to cookies.txt or raw Cookie header string).",
     ),
+    impersonate: str | None = typer.Option(
+        None,
+        "--impersonate",
+        help="Default yt-dlp browser impersonation target (e.g. chrome, or 'none' to disable).",
+    ),
+    sleep_subtitles: Annotated[
+        float | None,
+        typer.Option(
+            "--sleep-subtitles",
+            min=0.0,
+            max=120.0,
+            help="Default seconds to wait before each subtitle request (0-120).",
+        ),
+    ] = None,
+    sleep_interval: Annotated[
+        float | None,
+        typer.Option(
+            "--sleep-interval",
+            min=0.0,
+            max=120.0,
+            help="Default seconds to wait before each media download (0-120).",
+        ),
+    ] = None,
+    ignore_subtitle_errors: bool | None = typer.Option(
+        None,
+        "--ignore-subtitle-errors/--no-ignore-subtitle-errors",
+        help="Keep main video/audio when subtitle retrieval fails.",
+    ),
     max_parallel: Annotated[
         int | None,
         typer.Option(
@@ -522,6 +605,10 @@ def setup_command(
             subtitles=subtitles,
             subtitle_languages=subtitle_languages,
             cookies=cookies,
+            impersonate=impersonate,
+            sleep_subtitles=sleep_subtitles,
+            sleep_interval=sleep_interval,
+            ignore_subtitle_errors=ignore_subtitle_errors,
             max_parallel=max_parallel,
             non_interactive=non_interactive,
         )

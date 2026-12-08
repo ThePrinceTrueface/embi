@@ -60,6 +60,10 @@ On Windows, `embi setup` automatically searches both `PATH` and common installat
 | **Download** | `-s`, `--subtitles / --no-subtitles` | Enable or disable subtitles by default |
 | **Download** | `-sl`, `--subtitle-language TEXT` | Default subtitle language(s) (repeatable) |
 | **Download** | `--cookies TEXT` | Optional `yt-dlp` cookies (`cookies.txt` path or `Cookie` header) |
+| **Download** | `--impersonate TEXT` | Browser impersonation target (`chrome`, or `none` to disable) |
+| **Download** | `--sleep-subtitles FLOAT` | Seconds to wait before each subtitle request (`0`–`120`, default `15.0`) |
+| **Download** | `--sleep-interval FLOAT` | Seconds to wait before each media download (`0`–`120`, default `0.0`) |
+| **Download** | `--ignore-subtitle-errors` / `--no-ignore-subtitle-errors` | Keep video/audio if subtitle retrieval fails (default enabled) |
 | **Download** | `-j`, `--max-parallel INT` | Max parallel TUI downloads (`1`–`5`, default `3`) |
 | **AI** | `--ai / --no-ai` | Enable or disable `embi ask` |
 | **AI** | `--ai-provider TEXT` | Provider (`gemini`, `openai`, `openrouter`, `ollama`, `custom`) |
@@ -104,6 +108,15 @@ uv run embi download "https://youtube.com/watch?v=xxxx" -q 720p --auto
 ```
 
 If `[download] cookies` is configured in `config.toml` (via `embi setup --cookies ...` or `embi config edit`), `embi` attaches it to every `yt-dlp` request. Pass `--ignore-cookies` to `download`, `audio`, `inspect`, `ask`, or `chat` to perform a request without cookies.
+
+#### YouTube HTTP 429 / 403 Mitigation
+
+`embi` includes built-in rate-limit and TLS-fingerprint protections via `yt-dlp[default,curl-cffi]`:
+
+- **Browser impersonation (`--impersonate`)**: defaults to `chrome` when `curl_cffi` is installed (pass `--impersonate none` to disable). Run `uv run embi doctor` to verify `yt-dlp impersonation (curl-cffi)` and available browser targets.
+- **Request spacing (`--sleep-subtitles`, `--sleep-interval`)**: defaults to `0.75s` between API requests (`sleep_requests`) and `15.0s` before subtitle downloads (`sleep_subtitles`). Use `--sleep-interval` for extra delay between media downloads.
+- **Subtitle resilience (`--ignore-subtitle-errors`)**: enabled by default in video/audio mode so a subtitle HTTP 429/403 does not discard the downloaded video or audio; Embi logs a warning instead.
+- **Multi-language warning**: requesting more than 2 subtitle languages at once emits a warning because YouTube aggressively rate-limits simultaneous subtitle fetches.
 
 ### Dedicated audio acquisition (`audio`)
 

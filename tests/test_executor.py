@@ -515,3 +515,115 @@ def test_describe_download_stage_distinguishes_streams() -> None:
         == "Downloading"
     )
     assert describe_download_stage({"stage": "Custom stage"}) == "Custom stage"
+
+
+def test_adapter_download_applies_impersonate_and_sleep_options(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    output_dir.mkdir(parents=True)
+    temp_dir = tmp_path / "embi_temp"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(
+        update={
+            "output_dir": str(output_dir),
+            "subtitle_languages": ["fr"],
+        }
+    )
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        staging_dir = Path(ydl_cls.call_args.args[0]["paths"]["temp"])
+        video_file = staging_dir / "Test.mp4"
+        video_file.write_bytes(b"video-bytes")
+        return {"requested_downloads": [{"filepath": str(video_file)}]}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with (
+        patch("embi.execution.ytdlp_adapter._resolve_impersonate_target", return_value="chrome"),
+        patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls,
+    ):
+        res = YtDlpAdapter(
+            temp_dir=temp_dir,
+            impersonate="chrome",
+            sleep_requests=1.5,
+            sleep_subtitles=12.0,
+            sleep_interval=4.0,
+            max_sleep_interval=8.0,
+            ignore_subtitle_errors=True,
+        ).download(plan)
+
+    assert res.success is True
+    opts = ydl_cls.call_args.args[0]
+    assert opts["impersonate"] == "chrome"
+    assert opts["sleep_interval_requests"] == 1.5
+    assert opts["sleep_interval_subtitles"] == 12.0
+    assert opts["sleep_interval"] == 4.0
+    assert opts["max_sleep_interval"] == 8.0
+    assert opts["ignoreerrors"] is True
+
+
+def test_adapter_download_ignores_subtitle_429_when_main_media_succeeds(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    output_dir.mkdir(parents=True)
+    temp_dir = tmp_path / "embi_temp"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(
+        update={
+            "output_dir": str(output_dir),
+            "subtitle_languages": ["fr"],
+        }
+    )
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        opts = ydl_cls.call_args.args[0]
+        opts["logger"].error("ERROR: Unable to download video subtitles for 'fr': HTTP Error 429")
+        staging_dir = Path(opts["paths"]["temp"])
+        video_file = staging_dir / "Sample Video.mp4"
+        video_file.write_bytes(b"video-payload")
+        return {"requested_downloads": [{"filepath": str(video_file)}]}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        res = YtDlpAdapter(temp_dir=temp_dir, ignore_subtitle_errors=True).download(plan)
+
+    assert res.success is True
+    assert len(res.output_files) == 1
+    assert any("HTTP Error 429" in w or "subtitle" in w.lower() for w in res.warnings)
+
+
+def test_adapter_download_fails_with_actionable_429_when_no_media_produced(tmp_path: Path) -> None:
+    output_dir = tmp_path / "downloads"
+    output_dir.mkdir(parents=True)
+    temp_dir = tmp_path / "embi_temp"
+    _, base_plan = _sample_media_and_plan(output_dir)
+    plan = base_plan.model_copy(
+        update={
+            "output_dir": str(output_dir),
+            "subtitle_languages": ["fr"],
+        }
+    )
+
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+
+    def _fake_extract(url: str, download: bool = True) -> dict[str, object]:
+        opts = ydl_cls.call_args.args[0]
+        opts["logger"].error("ERROR: HTTP Error 429: Too Many Requests")
+        return {}
+
+    mock_ydl.extract_info.side_effect = _fake_extract
+
+    with patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls:
+        res = YtDlpAdapter(temp_dir=temp_dir, ignore_subtitle_errors=True).download(plan)
+
+    assert res.success is False
+    assert res.error is not None
+    assert "429" in res.error
+    assert "--cookies" in res.error
+    assert "--impersonate" in res.error

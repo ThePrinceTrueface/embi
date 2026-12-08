@@ -743,3 +743,79 @@ def test_cli_setup_ai_api_key_flag_and_interactive_prompt_use_keyring(
     assert res_prompt.exit_code == 0
     assert store.get("gemini") == "prompt-secret"
     assert "prompt-secret" not in cfg_path.read_text(encoding="utf-8")
+
+
+def test_cli_setup_and_download_network_options(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg_path = tmp_path / "config.toml"
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(cfg_path))
+
+    setup_res = runner.invoke(
+        app,
+        [
+            "setup",
+            "--only",
+            "download",
+            "--output-dir",
+            str(tmp_path / "dl"),
+            "--impersonate",
+            "safari",
+            "--sleep-subtitles",
+            "20",
+            "--sleep-interval",
+            "5",
+            "--no-ignore-subtitle-errors",
+            "--non-interactive",
+        ],
+    )
+    assert setup_res.exit_code == 0
+    saved = cfg_path.read_text(encoding="utf-8")
+    assert 'impersonate = "safari"' in saved
+    assert "sleep_subtitles = 20.0" in saved
+    assert "sleep_interval = 5.0" in saved
+    assert "ignore_subtitle_errors = false" in saved
+
+    raw_info = {
+        "id": "vid1",
+        "title": "My Clip",
+        "webpage_url": "https://youtube.com/watch?v=vid1",
+        "extractor_key": "Youtube",
+        "formats": [
+            {
+                "format_id": "22",
+                "ext": "mp4",
+                "height": 720,
+                "vcodec": "avc1",
+                "acodec": "mp4a",
+            }
+        ],
+        "requested_downloads": [{"filepath": str(tmp_path / "dl" / "My Clip.mp4")}],
+    }
+    mock_ydl = MagicMock()
+    mock_ydl.__enter__.return_value = mock_ydl
+    mock_ydl.extract_info.return_value = raw_info
+
+    with (
+        patch("embi.execution.ytdlp_adapter._resolve_impersonate_target", return_value=None),
+        patch("embi.execution.ytdlp_adapter.yt_dlp.YoutubeDL", return_value=mock_ydl) as ydl_cls,
+    ):
+        dl_res = runner.invoke(
+            app,
+            [
+                "download",
+                "https://youtube.com/watch?v=vid1",
+                "--auto",
+                "--impersonate",
+                "none",
+                "--sleep-subtitles",
+                "8",
+                "--sleep-interval",
+                "3",
+                "--ignore-subtitle-errors",
+            ],
+        )
+    assert dl_res.exit_code == 0
+    dl_opts = ydl_cls.call_args_list[-1].args[0]
+    assert "impersonate" not in dl_opts
+    assert dl_opts["sleep_interval"] == 3.0
