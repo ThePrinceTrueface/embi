@@ -50,6 +50,7 @@ jobs:
             --version-file "version_info.txt" `
             --paths "src" `
             --add-data "src/embi/tui/styles.tcss;embi/tui" `
+            --collect-all "curl_cffi" `
             --add-binary "ffmpeg.exe;." `
             --add-binary "ffprobe.exe;." `
             src/embi/main.py
