@@ -2,7 +2,7 @@
 
 import threading
 
-from embi.config.settings import CollisionPolicy, FilenameStyle
+from embi.config.settings import CollisionPolicy, DownloadConfig, FilenameStyle
 from embi.execution.ytdlp_adapter import CollisionCallback, ProgressCallback, YtDlpAdapter
 from embi.media.models import NormalizedMedia
 from embi.planning.models import DownloadPlan, DownloadResult
@@ -17,8 +17,22 @@ class DownloadExecutor:
         adapter: YtDlpAdapter | None = None,
         *,
         cookies: str | None = None,
+        download_config: DownloadConfig | None = None,
     ) -> None:
-        self.adapter = adapter if adapter is not None else YtDlpAdapter(cookies=cookies)
+        if adapter is not None:
+            self.adapter = adapter
+        elif download_config is not None:
+            self.adapter = YtDlpAdapter(
+                cookies=cookies if cookies is not None else download_config.cookies,
+                impersonate=download_config.impersonate,
+                sleep_requests=download_config.sleep_requests,
+                sleep_subtitles=download_config.sleep_subtitles,
+                sleep_interval=download_config.sleep_interval,
+                max_sleep_interval=download_config.max_sleep_interval,
+                ignore_subtitle_errors=download_config.ignore_subtitle_errors,
+            )
+        else:
+            self.adapter = YtDlpAdapter(cookies=cookies)
 
     def execute(
         self,

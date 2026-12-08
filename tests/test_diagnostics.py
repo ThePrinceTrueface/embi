@@ -186,3 +186,53 @@ def test_cli_setup_switching_provider_resets_old_model_and_url(
     assert 'provider = "openrouter"' in saved
     assert 'model = "openai/gpt-4o-mini"' in saved
     assert 'base_url = "https://openrouter.ai/api/v1"' in saved
+
+
+def test_run_diagnostics_reports_impersonation_available_and_missing(tmp_path: Path) -> None:
+    ok_ff = BinaryValidationResult(
+        name="ffmpeg", available=True, path="ffmpeg", version="ffmpeg 7.0"
+    )
+    ok_fp = BinaryValidationResult(
+        name="ffprobe", available=True, path="ffprobe", version="ffprobe 7.0"
+    )
+
+    with (
+        patch("embi.diagnostics.doctor.validate_binary", side_effect=[ok_ff, ok_fp]),
+        patch(
+            "embi.diagnostics.doctor.get_available_impersonate_targets",
+            return_value=["chrome", "safari"],
+        ),
+    ):
+        report_ok = run_diagnostics(
+            config_path=tmp_path / "config.toml",
+            config_loaded=False,
+            config_error=None,
+            ffmpeg_path="",
+            ffprobe_path="",
+            output_directory=str(tmp_path),
+            ai_enabled=False,
+            ai_provider="",
+            ai_model="",
+        )
+    imp_ok = next(i for i in report_ok.items if i.name == "yt-dlp impersonation (curl-cffi)")
+    assert imp_ok.status == "OK"
+    assert "chrome, safari" in imp_ok.detail
+
+    with (
+        patch("embi.diagnostics.doctor.validate_binary", side_effect=[ok_ff, ok_fp]),
+        patch("embi.diagnostics.doctor.get_available_impersonate_targets", return_value=[]),
+    ):
+        report_warn = run_diagnostics(
+            config_path=tmp_path / "config.toml",
+            config_loaded=False,
+            config_error=None,
+            ffmpeg_path="",
+            ffprobe_path="",
+            output_directory=str(tmp_path),
+            ai_enabled=False,
+            ai_provider="",
+            ai_model="",
+        )
+    imp_warn = next(i for i in report_warn.items if i.name == "yt-dlp impersonation (curl-cffi)")
+    assert imp_warn.status == "WARNING"
+    assert "curl-cffi" in imp_warn.detail

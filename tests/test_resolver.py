@@ -747,3 +747,37 @@ def test_language_fallback_enabled_vs_disabled() -> None:
     assert plan_fallback.audio_format_id == "140-en"
     assert plan_fallback.resolution_level == ResolutionLevel.LOW_IMPACT_ALTERNATIVE
     assert any("fallback language" in dev.lower() for dev in plan_fallback.deviations)
+
+
+def test_subtitles_warn_when_more_than_two_languages_requested() -> None:
+    """Requesting >2 subtitle languages emits an HTTP 429 rate-limit warning."""
+    media = NormalizedMedia(
+        id="multisub",
+        title="Multi Sub Test",
+        url="https://youtube.com/watch?v=multisub",
+        formats=[
+            NormalizedFormat(
+                format_id="22",
+                container="mp4",
+                resolution="720p",
+                height=720,
+                has_video=True,
+                has_audio=True,
+            )
+        ],
+        subtitles=NormalizedSubtitles(
+            manual={"en": ["srt"], "fr": ["srt"], "es": ["srt"]},
+        ),
+    )
+
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            resolution="720p",
+            subtitles=SubtitlePreferences(enabled=True, languages=["en", "fr", "es"]),
+        ),
+        media,
+        EmbiConfig(),
+    )
+    assert plan.status == PlanStatus.READY
+    assert any("3 subtitle languages" in w and "429" in w for w in plan.warnings)

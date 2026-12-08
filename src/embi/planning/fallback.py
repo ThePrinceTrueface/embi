@@ -237,6 +237,12 @@ def resolve_subtitles_with_fallback(
             reason=f"Requested subtitle language '{lang}' is unavailable.",
         )
 
+    if len(selected) > 2:
+        warnings.append(
+            f"Requesting {len(selected)} subtitle languages at once increases the risk of "
+            "YouTube HTTP 429 rate-limiting; consider requesting 1-2 languages at a time."
+        )
+
     return SubtitleResolutionOutcome(
         languages=selected,
         include_auto=use_auto,

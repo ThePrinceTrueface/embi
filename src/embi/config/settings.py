@@ -47,6 +47,12 @@ class DownloadConfig(BaseModel):
     thumbnail: bool = False
     thumbnail_mode: ThumbnailMode = ThumbnailMode.EMBED
     cookies: str = ""
+    impersonate: str = "chrome"
+    sleep_requests: float = Field(default=0.75, ge=0.0, le=60.0)
+    sleep_subtitles: float = Field(default=15.0, ge=0.0, le=120.0)
+    sleep_interval: float = Field(default=0.0, ge=0.0, le=120.0)
+    max_sleep_interval: float = Field(default=0.0, ge=0.0, le=180.0)
+    ignore_subtitle_errors: bool = True
     max_parallel: int = Field(default=3, ge=1, le=5)
 
 

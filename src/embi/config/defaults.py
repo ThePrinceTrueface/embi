@@ -14,7 +14,7 @@ def _format_toml_value(value: Any) -> str:
     """Format a Python scalar or list into a valid TOML literal."""
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, int):
+    if isinstance(value, (int, float)):
         return str(value)
     if isinstance(value, list):
         items = ", ".join(_format_toml_value(item) for item in value)
