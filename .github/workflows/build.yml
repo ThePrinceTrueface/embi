@@ -39,11 +39,11 @@ jobs:
           Copy-Item $ffmpegExe.FullName -Destination "ffmpeg.exe"
           Copy-Item $ffprobeExe.FullName -Destination "ffprobe.exe"
 
-      - name: Compiler le .exe avec PyInstaller
+      - name: Compiler l'application avec PyInstaller (onedir)
         shell: pwsh
         run: |
           uv run pyinstaller `
-            --onefile `
+            --onedir `
             --console `
             --name "embi" `
             --icon "app-icon.ico" `
@@ -58,10 +58,47 @@ jobs:
 
       - name: Vérifier l'exécutable généré
         shell: pwsh
-        run: .\dist\embi.exe --help
+        run: .\dist\embi\embi.exe --help
+
+      - name: Déterminer la version de l'installateur
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $version = "${{ github.ref_name }}" -replace '^v', ''
+          } else {
+            $version = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version de l'installateur : $version"
+
+      - name: Vérifier Inno Setup (installation de secours si absent)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Compiler l'installateur avec Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" installer\embi.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC a échoué (code $LASTEXITCODE)" }
+
+      - name: Vérifier l'installateur généré
+        shell: pwsh
+        run: Get-ChildItem output\embi-setup-*.exe | Format-List Name, Length
+
+      - name: Sauvegarder l'installateur (artefact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: embi-setup
+          path: output/embi-setup-*.exe
 
       - name: Publier sur GitHub Releases
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/embi.exe
+          files: output/embi-setup-*.exe

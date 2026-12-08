@@ -8,3 +8,8 @@
 - [ ] `uv run embi doctor` reports runtime, `yt-dlp`, `FFmpeg`/`FFprobe`, and config status accurately.
 - [ ] `README.md` and `docs/architecture.md` match implemented commands and configuration schema.
 - [ ] No API keys or local paths with secrets are committed to Git.
+- [ ] Windows installer (`installer/embi.iss`) builds in CI and the `embi-setup-<version>.exe` asset is attached to the GitHub Release.
+- [ ] Installer runs without administrator rights and installs to `%LocalAppData%\Programs\Embi`.
+- [ ] Start menu shortcut "Embi" launches the application.
+- [ ] After installation (new terminal), `embi --help` works when the "Ajouter au PATH" task is selected.
+- [ ] Uninstall removes the application folder and the `{app}` entry from the user PATH.
