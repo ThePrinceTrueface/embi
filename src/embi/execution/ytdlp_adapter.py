@@ -216,11 +216,11 @@ class YtDlpAdapter:
                     }
                 )
 
+        is_auxiliary = plan.media_type in {MediaMode.SUBTITLE, MediaMode.THUMBNAIL}
         options: dict[str, Any] = {
             "quiet": self.quiet,
             "no_warnings": self.no_warnings,
             "noplaylist": True,
-            "format": _build_format_selector(plan),
             "outtmpl": outtmpl,
             "paths": {"home": str(staging_dir), "temp": str(staging_dir)},
             "writethumbnail": plan.thumbnail,
@@ -229,6 +229,10 @@ class YtDlpAdapter:
             "progress_hooks": [_progress_hook],
             "postprocessor_hooks": [_postprocessor_hook],
         }
+        if is_auxiliary:
+            options["skip_download"] = True
+        else:
+            options["format"] = _build_format_selector(plan)
         if not ignore_cookies:
             _apply_cookies(options, self.cookies)
         if plan.container and plan.media_type == MediaMode.VIDEO:
@@ -256,6 +260,14 @@ class YtDlpAdapter:
                     "preferredquality": pref_quality,
                 }
             )
+        if plan.thumbnail and plan.thumbnail_format and plan.thumbnail_format != "original":
+            pp_thumb: dict[str, Any] = {
+                "key": "FFmpegThumbnailsConvertor",
+                "format": plan.thumbnail_format,
+            }
+            if is_auxiliary:
+                pp_thumb["when"] = "after_video"
+            postprocessors.append(pp_thumb)
         if plan.thumbnail and plan.thumbnail_mode in {ThumbnailMode.EMBED, ThumbnailMode.BOTH}:
             postprocessors.append(
                 {

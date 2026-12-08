@@ -2,11 +2,13 @@
 
 from embi.config.settings import EmbiConfig
 from embi.planning.models import (
+    THUMBNAIL_FORMATS,
     MediaMode,
     MediaRequest,
     SubtitlePreferences,
     SubtitleSourcePolicy,
     ThumbnailMode,
+    normalize_thumbnail_format,
 )
 from embi.planning.validation import (
     ValidationErrorDetail,
@@ -25,6 +27,7 @@ def build_media_request(
     audio_format: str | None = None,
     thumbnail: bool | None = None,
     thumbnail_mode: ThumbnailMode | None = None,
+    thumbnail_format: str | None = None,
     quality: str | None = None,
     audio_quality: str | None = None,
     fallback_language_enabled: bool | None = None,
@@ -33,6 +36,8 @@ def build_media_request(
     subtitle_format: str | None = None,
     audio_only: bool = False,
     video_only: bool = False,
+    subtitles_only: bool = False,
+    thumbnail_only: bool = False,
     subtitle_languages: list[str] | None = None,
     subtitles_auto: bool | None = None,
     output_filename: str | None = None,
@@ -45,10 +50,18 @@ def build_media_request(
     ignore_cookies: bool = False,
 ) -> MediaRequest:
     """Merge CLI flags with configuration defaults and validate inputs."""
-    if audio_only and video_only:
-        raise ValidationErrorDetail(
-            "Options '-a/--audio-only' and '-v/--video' cannot be used together."
+    selected_modes = [
+        flag
+        for flag, enabled in (
+            ("-a/--audio-only", audio_only),
+            ("-v/--video", video_only),
+            ("--subtitles-only", subtitles_only),
+            ("--thumbnail-only", thumbnail_only),
         )
+        if enabled
+    ]
+    if len(selected_modes) > 1:
+        raise ValidationErrorDetail(f"Options {', '.join(selected_modes)} cannot be used together.")
 
     validated_url = validate_media_url(url)
 
@@ -63,6 +76,10 @@ def build_media_request(
         mode = MediaMode.AUDIO
     elif video_only:
         mode = MediaMode.VIDEO
+    elif subtitles_only:
+        mode = MediaMode.SUBTITLE
+    elif thumbnail_only:
+        mode = MediaMode.THUMBNAIL
     else:
         mode = config.download.media_type
 
@@ -70,9 +87,31 @@ def build_media_request(
         subtitle_languages if subtitle_languages is not None else list(config.subtitles.languages)
     )
     subs_enabled = (
-        subtitles
-        if subtitles is not None
-        else (bool(resolved_sub_langs) or config.subtitles.enabled)
+        True
+        if mode == MediaMode.SUBTITLE
+        else (
+            subtitles
+            if subtitles is not None
+            else (bool(resolved_sub_langs) or config.subtitles.enabled)
+        )
+    )
+    resolved_thumb_format = normalize_thumbnail_format(
+        thumbnail_format if thumbnail_format is not None else config.download.thumbnail_format
+    )
+    if resolved_thumb_format not in THUMBNAIL_FORMATS:
+        raise ValidationErrorDetail(
+            f"Unsupported thumbnail format '{resolved_thumb_format}'. "
+            f"Expected one of: {', '.join(THUMBNAIL_FORMATS)}."
+        )
+    resolved_thumb = (
+        True
+        if mode == MediaMode.THUMBNAIL
+        else (thumbnail if thumbnail is not None else config.download.thumbnail)
+    )
+    resolved_thumb_mode = (
+        ThumbnailMode.SIDECAR
+        if mode == MediaMode.THUMBNAIL
+        else (thumbnail_mode if thumbnail_mode is not None else config.download.thumbnail_mode)
     )
     auto_allowed = (
         subtitles_auto if subtitles_auto is not None else config.subtitles.auto_generated_allowed
@@ -115,10 +154,9 @@ def build_media_request(
             format=subtitle_format if subtitle_format is not None else config.subtitles.format,
             source_policy=sub_policy,
         ),
-        thumbnail=thumbnail if thumbnail is not None else config.download.thumbnail,
-        thumbnail_mode=(
-            thumbnail_mode if thumbnail_mode is not None else config.download.thumbnail_mode
-        ),
+        thumbnail=resolved_thumb,
+        thumbnail_mode=resolved_thumb_mode,
+        thumbnail_format=resolved_thumb_format,
         embed_metadata=embed_metadata,
         output_dir=resolved_dir,
         output_filename=resolved_filename,

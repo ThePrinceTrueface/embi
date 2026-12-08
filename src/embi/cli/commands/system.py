@@ -19,7 +19,7 @@ from embi.config.secrets import SecretStorageError, set_api_key
 from embi.config.settings import CollisionPolicy, EmbiConfig, FilenameStyle
 from embi.diagnostics.doctor import run_diagnostics
 from embi.execution.process import resolve_binary_path, validate_binary
-from embi.planning.models import ThumbnailMode
+from embi.planning.models import THUMBNAIL_FORMATS, ThumbnailMode, normalize_thumbnail_format
 from embi.planning.validation import ValidationErrorDetail, validate_output_directory
 
 
@@ -93,6 +93,7 @@ def _configure_download(
     fallback_language: str | None,
     thumbnail: bool | None,
     thumbnail_mode: ThumbnailMode | None,
+    thumbnail_format: str | None,
     subtitles: bool | None,
     subtitle_languages: list[str] | None,
     cookies: str | None,
@@ -127,6 +128,9 @@ def _configure_download(
     resolved_thumb = thumbnail if thumbnail is not None else config.download.thumbnail
     resolved_thumb_mode = (
         thumbnail_mode if thumbnail_mode is not None else config.download.thumbnail_mode
+    )
+    resolved_thumb_format = normalize_thumbnail_format(
+        thumbnail_format if thumbnail_format is not None else config.download.thumbnail_format
     )
     resolved_subs = subtitles if subtitles is not None else config.subtitles.enabled
     resolved_sub_langs = (
@@ -216,6 +220,12 @@ def _configure_download(
                     "Expected one of: embed, sidecar, both.",
                 )
                 raise typer.Exit(code=1) from exc
+        if resolved_thumb and thumbnail_format is None:
+            fmt_str = typer.prompt(
+                f"Default thumbnail format ({', '.join(THUMBNAIL_FORMATS)})",
+                default=resolved_thumb_format,
+            )
+            resolved_thumb_format = normalize_thumbnail_format(fmt_str)
         if subtitles is None:
             resolved_subs = typer.confirm("Enable subtitles by default?", default=resolved_subs)
         if resolved_subs and subtitle_languages is None:
@@ -237,6 +247,13 @@ def _configure_download(
                 default=resolved_max_parallel,
                 type=int,
             )
+
+    if resolved_thumb_format not in THUMBNAIL_FORMATS:
+        render_error(
+            "Invalid thumbnail format.",
+            f"Expected one of: {', '.join(THUMBNAIL_FORMATS)}.",
+        )
+        raise typer.Exit(code=1)
 
     if not 1 <= int(resolved_max_parallel) <= 5:
         render_error("Invalid max parallel value.", "Expected an integer between 1 and 5.")
@@ -260,6 +277,7 @@ def _configure_download(
     config.download.fallback_language = resolved_fallback_lang.strip() or "original"
     config.download.thumbnail = resolved_thumb
     config.download.thumbnail_mode = resolved_thumb_mode
+    config.download.thumbnail_format = resolved_thumb_format
     config.subtitles.enabled = resolved_subs
     config.subtitles.languages = resolved_sub_langs
     config.download.cookies = resolved_cookies.strip()
@@ -431,6 +449,14 @@ def setup_command(
             help="Default thumbnail handling: embed, sidecar, or both.",
         ),
     ] = None,
+    thumbnail_format: Annotated[
+        str | None,
+        typer.Option(
+            "--thumbnail-format",
+            "-tf",
+            help="Default thumbnail format: original, jpg, png, or webp.",
+        ),
+    ] = None,
     subtitles: bool | None = typer.Option(
         None, "--subtitles/--no-subtitles", "-s", help="Enable subtitle retrieval by default."
     ),
@@ -519,6 +545,7 @@ def setup_command(
             fallback_language=fallback_language,
             thumbnail=thumbnail,
             thumbnail_mode=thumbnail_mode,
+            thumbnail_format=thumbnail_format,
             subtitles=subtitles,
             subtitle_languages=subtitle_languages,
             cookies=cookies,

@@ -743,3 +743,64 @@ def test_cli_setup_ai_api_key_flag_and_interactive_prompt_use_keyring(
     assert res_prompt.exit_code == 0
     assert store.get("gemini") == "prompt-secret"
     assert "prompt-secret" not in cfg_path.read_text(encoding="utf-8")
+
+
+def test_cli_subtitles_and_thumbnail_commands(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("EMBI_CONFIG_PATH", str(tmp_path / "config.toml"))
+    sample_media = NormalizedMedia(
+        id="aux",
+        title="Aux Media",
+        url="https://youtube.com/watch?v=aux",
+        thumbnail_available=AvailabilityState.AVAILABLE,
+        subtitles=NormalizedSubtitles(
+            manual={"fr": ["srt"]},
+            availability=AvailabilityState.AVAILABLE,
+        ),
+    )
+    sample_result = DownloadResult(
+        success=True,
+        output_files=[str(tmp_path / "out" / "aux.srt")],
+    )
+
+    with (
+        patch("embi.cli.commands.media.MediaInspector.inspect", return_value=sample_media),
+        patch(
+            "embi.cli.commands.media.DownloadExecutor.execute", return_value=sample_result
+        ) as exec_mock,
+    ):
+        res_sub = runner.invoke(
+            app,
+            ["subtitles", "https://youtube.com/watch?v=aux", "-sl", "fr", "-sf", "srt"],
+        )
+        assert res_sub.exit_code == 0
+        sub_plan = exec_mock.call_args.args[0]
+        assert sub_plan.media_type == MediaMode.SUBTITLE
+        assert sub_plan.subtitle_languages == ["fr"]
+
+        res_thumb = runner.invoke(
+            app,
+            ["thumbnail", "https://youtube.com/watch?v=aux", "-tf", "webp"],
+        )
+        assert res_thumb.exit_code == 0
+        thumb_plan = exec_mock.call_args.args[0]
+        assert thumb_plan.media_type == MediaMode.THUMBNAIL
+        assert thumb_plan.thumbnail is True
+        assert thumb_plan.thumbnail_format == "webp"
+
+        res_dl_sub = runner.invoke(
+            app,
+            ["download", "https://youtube.com/watch?v=aux", "--subtitles-only", "-sl", "fr"],
+        )
+        assert res_dl_sub.exit_code == 0
+        assert exec_mock.call_args.args[0].media_type == MediaMode.SUBTITLE
+
+        res_dl_thumb = runner.invoke(
+            app,
+            ["download", "https://youtube.com/watch?v=aux", "--thumbnail-only", "-tf", "png"],
+        )
+        assert res_dl_thumb.exit_code == 0
+        dl_thumb_plan = exec_mock.call_args.args[0]
+        assert dl_thumb_plan.media_type == MediaMode.THUMBNAIL
+        assert dl_thumb_plan.thumbnail_format == "png"

@@ -79,6 +79,13 @@ SUBTITLE_FORMAT_OPTIONS: list[tuple[str, str]] = [
     ("ttml", "ttml"),
 ]
 
+THUMBNAIL_FORMAT_OPTIONS: list[tuple[str, str]] = [
+    ("original (Best native)", "original"),
+    ("jpg", "jpg"),
+    ("png", "png"),
+    ("webp", "webp"),
+]
+
 FILENAME_STYLE_OPTIONS: list[tuple[str, str]] = [
     ("title", "title"),
     ("title_brackets", "title_brackets"),

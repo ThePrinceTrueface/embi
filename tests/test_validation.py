@@ -47,3 +47,28 @@ def test_validate_output_filename_accepts_safe_name() -> None:
 def test_validate_output_filename_rejects_unsafe_name(bad_name: str) -> None:
     with pytest.raises(ValidationErrorDetail):
         validate_output_filename(bad_name)
+
+
+def test_plan_requires_ffmpeg_for_thumbnail_conversion_only() -> None:
+    from embi.media.models import NormalizedMedia
+    from embi.planning.models import DownloadPlan, MediaMode, PlanStatus, ThumbnailMode
+    from embi.planning.validation import plan_requires_ffmpeg, validate_plan
+
+    media = NormalizedMedia(url="https://youtube.com/watch?v=thumb")
+    original_plan = DownloadPlan(
+        status=PlanStatus.READY,
+        url=media.url,
+        media_type=MediaMode.THUMBNAIL,
+        thumbnail=True,
+        thumbnail_mode=ThumbnailMode.SIDECAR,
+        thumbnail_format="original",
+        actions=["download_thumbnail"],
+    )
+    assert plan_requires_ffmpeg(original_plan) is False
+    validate_plan(original_plan, media, ffmpeg_available=False)
+
+    png_plan = original_plan.model_copy(update={"thumbnail_format": "png"})
+    assert plan_requires_ffmpeg(png_plan) is True
+    with pytest.raises(ValidationErrorDetail):
+        validate_plan(png_plan, media, ffmpeg_available=False)
+    validate_plan(png_plan, media, ffmpeg_available=True)

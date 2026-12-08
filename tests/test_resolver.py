@@ -747,3 +747,52 @@ def test_language_fallback_enabled_vs_disabled() -> None:
     assert plan_fallback.audio_format_id == "140-en"
     assert plan_fallback.resolution_level == ResolutionLevel.LOW_IMPACT_ALTERNATIVE
     assert any("fallback language" in dev.lower() for dev in plan_fallback.deviations)
+
+
+def test_subtitle_mode_enables_subtitles_without_switch() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=subonly",
+        subtitles=NormalizedSubtitles(
+            manual={"fr": ["srt"]},
+            availability=AvailabilityState.AVAILABLE,
+        ),
+    )
+    plan = resolve_plan(
+        MediaRequest(
+            url=media.url,
+            mode=MediaMode.SUBTITLE,
+            subtitles=SubtitlePreferences(enabled=False, languages=["fr"], format="srt"),
+        ),
+        media,
+        EmbiConfig(),
+    )
+
+    assert plan.status == PlanStatus.READY
+    assert plan.media_type == MediaMode.SUBTITLE
+    assert plan.subtitle_languages == ["fr"]
+    assert plan.actions == ["download_subtitles"]
+
+
+def test_thumbnail_mode_uses_best_native_or_requested_format() -> None:
+    media = NormalizedMedia(
+        url="https://youtube.com/watch?v=thumbonly",
+        thumbnail_available=AvailabilityState.AVAILABLE,
+    )
+    plan_original = resolve_plan(
+        MediaRequest(url=media.url, mode=MediaMode.THUMBNAIL),
+        media,
+        EmbiConfig(),
+    )
+    assert plan_original.status == PlanStatus.READY
+    assert plan_original.thumbnail is True
+    assert plan_original.thumbnail_mode == ThumbnailMode.SIDECAR
+    assert plan_original.thumbnail_format == "original"
+    assert plan_original.actions == ["download_thumbnail"]
+
+    plan_webp = resolve_plan(
+        MediaRequest(url=media.url, mode=MediaMode.THUMBNAIL, thumbnail_format="webp"),
+        media,
+        EmbiConfig(),
+    )
+    assert plan_webp.status == PlanStatus.READY
+    assert plan_webp.thumbnail_format == "webp"

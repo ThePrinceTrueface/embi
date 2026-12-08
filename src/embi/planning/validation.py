@@ -5,7 +5,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from embi.media.models import NormalizedMedia
-from embi.planning.models import DownloadPlan, MediaMode, PlanStatus, ThumbnailMode
+from embi.planning.models import (
+    THUMBNAIL_FORMATS,
+    DownloadPlan,
+    MediaMode,
+    PlanStatus,
+    ThumbnailMode,
+)
 
 _ALLOWED_ACTIONS = {
     "download_video",
@@ -91,7 +97,8 @@ def plan_requires_ffmpeg(plan: DownloadPlan) -> bool:
         ThumbnailMode.EMBED,
         ThumbnailMode.BOTH,
     }
-    return needs_merge or needs_audio_extract or needs_thumb_embed
+    needs_thumb_convert = plan.thumbnail and plan.thumbnail_format != "original"
+    return needs_merge or needs_audio_extract or needs_thumb_embed or needs_thumb_convert
 
 
 def validate_plan(
@@ -126,8 +133,19 @@ def validate_plan(
     if plan.audio_format_id and plan.audio_format_id not in known_format_ids:
         raise ValidationErrorDetail(f"Unknown audio_format_id '{plan.audio_format_id}'.")
 
+    if plan.thumbnail_format not in THUMBNAIL_FORMATS:
+        raise ValidationErrorDetail(
+            f"Unsupported thumbnail_format '{plan.thumbnail_format}'. "
+            f"Expected one of: {', '.join(THUMBNAIL_FORMATS)}."
+        )
+    if plan.media_type == MediaMode.SUBTITLE and not plan.subtitle_languages:
+        raise ValidationErrorDetail("Subtitle plan must specify at least one subtitle language.")
+    if plan.media_type == MediaMode.THUMBNAIL and not plan.thumbnail:
+        raise ValidationErrorDetail("Thumbnail plan must have thumbnail=True.")
+
     if plan_requires_ffmpeg(plan) and not ffmpeg_available:
         raise ValidationErrorDetail(
-            "FFmpeg is required for this plan (stream merging or thumbnail embedding), "
+            "FFmpeg is required for this plan (stream merging, audio extraction, "
+            "or thumbnail processing), "
             "but FFmpeg is not configured or available. Run 'embi setup' or 'embi doctor'."
         )

@@ -34,6 +34,7 @@ from embi.tui.choices import (
     FILENAME_STYLE_OPTIONS,
     LANGUAGE_OPTIONS,
     SUBTITLE_LANGUAGE_OPTIONS,
+    THUMBNAIL_FORMAT_OPTIONS,
     VIDEO_CONTAINER_OPTIONS,
     VIDEO_QUALITY_OPTIONS,
     set_select_value,
@@ -49,6 +50,12 @@ from embi.tui.modals import (
 def _prefs_summary(item: QueueItem) -> str:
     req = item.request
     plan = item.plan
+    if req.mode == MediaMode.SUBTITLE:
+        langs = ",".join(plan.subtitle_languages or req.subtitles.languages) or "none"
+        fmt = plan.subtitle_format or req.subtitles.format
+        return f"{req.mode.value} · langs={langs} · fmt={fmt}"
+    if req.mode == MediaMode.THUMBNAIL:
+        return f"{req.mode.value} · format={plan.thumbnail_format}"
     if req.mode == MediaMode.AUDIO:
         fmt = req.audio_format or plan.audio_format or "audio"
         quality = req.audio_quality or plan.audio_quality or "192kbps"
@@ -56,7 +63,7 @@ def _prefs_summary(item: QueueItem) -> str:
         fmt = req.container or plan.container or "video"
         quality = req.resolution or "default"
     lang = req.audio_language or "original"
-    thumb = plan.thumbnail_mode.value if plan.thumbnail else "off"
+    thumb = f"{plan.thumbnail_mode.value} ({plan.thumbnail_format})" if plan.thumbnail else "off"
     return f"{req.mode.value} · {quality} · {fmt} · lang={lang} · thumb={thumb}"
 
 
@@ -200,7 +207,12 @@ class DownloadView(VerticalScroll):
                 with Vertical(classes="col"):
                     yield Label("Mode", classes="field-label")
                     yield Select(
-                        [("Video", MediaMode.VIDEO.value), ("Audio only", MediaMode.AUDIO.value)],
+                        [
+                            ("Video", MediaMode.VIDEO.value),
+                            ("Audio only", MediaMode.AUDIO.value),
+                            ("Subtitle only", MediaMode.SUBTITLE.value),
+                            ("Thumbnail only", MediaMode.THUMBNAIL.value),
+                        ],
                         value=MediaMode.VIDEO.value,
                         allow_blank=False,
                         id="dl-mode",
@@ -289,6 +301,13 @@ class DownloadView(VerticalScroll):
                         value=ThumbnailMode.EMBED.value,
                         allow_blank=False,
                         id="dl-thumb-mode",
+                    )
+                with Vertical(classes="col"):
+                    yield Select(
+                        THUMBNAIL_FORMAT_OPTIONS,
+                        value="original",
+                        allow_blank=False,
+                        id="dl-thumb-format",
                     )
                 with Horizontal(classes="switch-row"):
                     yield Switch(value=False, id="dl-subtitles")
@@ -379,7 +398,14 @@ class DownloadView(VerticalScroll):
         )
         self.query_one("#dl-thumbnail", Switch).value = cfg.download.thumbnail
         self.query_one("#dl-thumb-mode", Select).value = cfg.download.thumbnail_mode.value
+        set_select_value(
+            self.query_one("#dl-thumb-format", Select),
+            THUMBNAIL_FORMAT_OPTIONS,
+            cfg.download.thumbnail_format,
+            default="original",
+        )
         self.query_one("#dl-subtitles", Switch).value = cfg.subtitles.enabled
+        self._sync_mode_controls()
         if self._queue is not None:
             self._queue.set_max_parallel(cfg.download.max_parallel)
             self._queue.ffmpeg_available = validate_binary(
@@ -497,12 +523,25 @@ class DownloadView(VerticalScroll):
         for item in items:
             queue_list.mount(QueueItemCard(item))
 
+    def _sync_mode_controls(self) -> None:
+        mode_val = str(self.query_one("#dl-mode", Select).value)
+        sub_switch = self.query_one("#dl-subtitles", Switch)
+        thumb_switch = self.query_one("#dl-thumbnail", Switch)
+        sub_switch.disabled = mode_val == MediaMode.SUBTITLE.value
+        thumb_switch.disabled = mode_val == MediaMode.THUMBNAIL.value
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "dl-mode":
+            self._sync_mode_controls()
+
     def _build_request_from_inputs(self) -> MediaRequest:
         cfg = self.app.embi_config  # type: ignore[attr-defined]
         raw_url = self.query_one("#dl-url", Input).value.strip()
         validated_url = validate_media_url(raw_url)
         mode_val = str(self.query_one("#dl-mode", Select).value)
         audio_only = mode_val == MediaMode.AUDIO.value
+        subtitles_only = mode_val == MediaMode.SUBTITLE.value
+        thumbnail_only = mode_val == MediaMode.THUMBNAIL.value
 
         quality = str(self.query_one("#dl-quality", Select).value)
         video_container = str(self.query_one("#dl-container", Select).value).lower()
@@ -513,10 +552,15 @@ class DownloadView(VerticalScroll):
         fallback_lang = str(self.query_one("#dl-lang-fallback", Select).value)
         sub_langs_raw = str(self.query_one("#dl-sub-langs", Select).value or "").strip()
         sub_langs = [p.strip() for p in sub_langs_raw.split(",") if p.strip()]
+        if subtitles_only and not sub_langs and not cfg.subtitles.languages:
+            raise ValidationErrorDetail(
+                "Subtitle mode requires selecting at least one subtitle language."
+            )
         filename_style = str(self.query_one("#dl-filename-style", Select).value)
 
         thumb = self.query_one("#dl-thumbnail", Switch).value
         thumb_mode = ThumbnailMode(str(self.query_one("#dl-thumb-mode", Select).value))
+        thumb_format = str(self.query_one("#dl-thumb-format", Select).value)
         subs = self.query_one("#dl-subtitles", Switch).value
         auto = self.query_one("#dl-auto", Switch).value
 
@@ -529,10 +573,13 @@ class DownloadView(VerticalScroll):
             video_format=video_container,
             audio_format=audio_fmt,
             audio_only=audio_only,
+            subtitles_only=subtitles_only,
+            thumbnail_only=thumbnail_only,
             quality=quality,
             audio_quality=audio_quality,
             thumbnail=thumb,
             thumbnail_mode=thumb_mode,
+            thumbnail_format=thumb_format,
             subtitles=subs,
             subtitle_languages=sub_langs,
             filename_style=filename_style,
