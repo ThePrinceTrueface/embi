@@ -25,6 +25,14 @@ class CollisionPolicy(StrEnum):
     SKIP = "skip"
 
 
+class DefaultEntrypoint(StrEnum):
+    """Default action when `embi` is invoked with no subcommand."""
+
+    TUI = "tui"
+    HELP = "help"
+    CHAT = "chat"
+
+
 class ToolsConfig(BaseModel):
     """External tool executable paths."""
 
@@ -80,6 +88,7 @@ class InteractionConfig(BaseModel):
 
     mode: Literal["interactive", "non-interactive"] = "interactive"
     fallback_confirmation: bool = True
+    default_entrypoint: DefaultEntrypoint = DefaultEntrypoint.TUI
 
 
 class OutputConfig(BaseModel):
