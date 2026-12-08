@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -151,3 +152,38 @@ def clear_temp_download_dir(temp_dir: Path | None = None) -> tuple[int, int]:
             continue
 
     return removed_files, freed_bytes
+
+
+def prune_orphan_staging_dirs(
+    active_job_ids: Iterable[str],
+    temp_dir: Path | None = None,
+) -> tuple[int, int]:
+    """Delete leftover job_<id> staging folders not matching any active queue item."""
+    base_dir = temp_dir if temp_dir is not None else get_temp_download_dir()
+    if not base_dir.is_dir():
+        return 0, 0
+
+    active_folders = {f"job_{job_id}" for job_id in active_job_ids if job_id}
+    removed_dirs = 0
+    freed_bytes = 0
+
+    for entry in base_dir.iterdir():
+        if not entry.is_dir() or not entry.name.startswith("job_"):
+            continue
+        if entry.name in active_folders:
+            continue
+        dir_bytes = 0
+        for item in entry.rglob("*"):
+            if item.is_file():
+                try:
+                    dir_bytes += item.stat().st_size
+                except OSError:
+                    continue
+        try:
+            shutil.rmtree(entry)
+            removed_dirs += 1
+            freed_bytes += dir_bytes
+        except OSError:
+            continue
+
+    return removed_dirs, freed_bytes

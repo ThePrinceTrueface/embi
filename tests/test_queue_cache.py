@@ -219,3 +219,60 @@ def test_runner_persists_non_completed_items_across_restarts(tmp_path: Path) -> 
     assert restored[1].status == QueueItemStatus.PENDING
     assert restored[1].media.title == "Pending Video"
     runner2.shutdown(wait=True)
+
+
+def test_prune_orphan_staging_dirs_preserves_active_and_ignores_unrelated(tmp_path: Path) -> None:
+    from embi.execution.temp_files import prune_orphan_staging_dirs
+
+    temp_dir = tmp_path / "downloading"
+    active_dir = temp_dir / "job_active-1"
+    orphan_dir = temp_dir / "job_orphan-9"
+    unrelated_dir = temp_dir / "other_dir"
+    active_dir.mkdir(parents=True)
+    orphan_dir.mkdir(parents=True)
+    unrelated_dir.mkdir(parents=True)
+
+    (active_dir / "video.mp4.part").write_bytes(b"keep-me")
+    (orphan_dir / "dead.mp4.part").write_bytes(b"1234567890")
+    (unrelated_dir / "note.txt").write_text("keep", encoding="utf-8")
+
+    removed_dirs, freed_bytes = prune_orphan_staging_dirs(["active-1"], temp_dir=temp_dir)
+
+    assert removed_dirs == 1
+    assert freed_bytes == 10
+    assert active_dir.exists()
+    assert not orphan_dir.exists()
+    assert unrelated_dir.exists()
+
+
+def test_runner_startup_prunes_orphan_staging_dirs_only(tmp_path: Path) -> None:
+    cache_path = tmp_path / "queue.json"
+    temp_dir = tmp_path / "downloading"
+    store = QueueCacheStore(cache_path)
+
+    kept_item = QueueItem(
+        id="paused-1",
+        url="https://youtube.com/watch?v=paused1",
+        request=_request("https://youtube.com/watch?v=paused1"),
+        media=_media("https://youtube.com/watch?v=paused1"),
+        plan=_plan("https://youtube.com/watch?v=paused1"),
+        status=QueueItemStatus.PAUSED,
+    )
+    store.save([kept_item])
+
+    kept_staging = temp_dir / "job_paused-1"
+    orphan_staging = temp_dir / "job_crashed-99"
+    kept_staging.mkdir(parents=True)
+    orphan_staging.mkdir(parents=True)
+    (kept_staging / "part.mp4.part").write_bytes(b"resume-data")
+    (orphan_staging / "dead.mp4.part").write_bytes(b"orphan-data")
+
+    runner = DownloadQueueRunner(
+        execute_fn=lambda *a, **k: DownloadResult(success=True),
+        cache_store=QueueCacheStore(cache_path),
+        temp_dir=temp_dir,
+    )
+    runner.shutdown(wait=True)
+
+    assert kept_staging.exists()
+    assert not orphan_staging.exists()

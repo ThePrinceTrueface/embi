@@ -14,7 +14,7 @@ from typing import Any
 from embi.config.settings import CollisionPolicy, FilenameStyle
 from embi.execution.executor import DownloadExecutor
 from embi.execution.queue_cache import QueueCacheStore
-from embi.execution.temp_files import remove_staging_dir
+from embi.execution.temp_files import prune_orphan_staging_dirs, remove_staging_dir
 from embi.execution.ytdlp_adapter import CollisionCallback, describe_download_stage
 from embi.media.models import NormalizedMedia
 from embi.planning.models import DownloadPlan, DownloadResult, MediaMode, MediaRequest, PlanStatus
@@ -133,6 +133,7 @@ class DownloadQueueRunner:
         cookies: str | None = None,
         on_change: ChangeCallback | None = None,
         cache_store: QueueCacheStore | None = None,
+        temp_dir: Path | None = None,
     ) -> None:
         if not 1 <= max_parallel <= 5:
             raise ValueError("max_parallel must be between 1 and 5 inclusive.")
@@ -145,6 +146,7 @@ class DownloadQueueRunner:
         self.cookies = cookies
         self.on_change = on_change
         self._cache_store = cache_store
+        self._temp_dir = temp_dir
         self._execute_fn = execute_fn
         self._lock = threading.RLock()
         self._items: dict[str, QueueItem] = {}
@@ -157,6 +159,13 @@ class DownloadQueueRunner:
         self._closed = False
         if self._cache_store is not None:
             self.restore_items(self._cache_store.load())
+            self.prune_orphan_temp_dirs()
+
+    def prune_orphan_temp_dirs(self) -> tuple[int, int]:
+        """Remove orphan job_* staging directories not linked to any item in the queue."""
+        with self._lock:
+            active_ids = list(self._items.keys())
+        return prune_orphan_staging_dirs(active_ids, temp_dir=self._temp_dir)
 
     def set_max_parallel(self, max_parallel: int) -> None:
         """Update the active parallelism ceiling (1-5) without dropping queued items."""
