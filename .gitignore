@@ -33,4 +33,4 @@ scripts/local/
 # Project notes & AI instructions
 AGENTS.md
 Embi_AI_Project_Context_Roadmap.md
-./output
+output/
