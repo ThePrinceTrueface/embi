@@ -15,6 +15,7 @@ from embi.execution.temp_files import (
     format_size,
     get_temp_download_dir,
 )
+from embi.tui.clipboard import get_clipboard_text, set_clipboard_text
 from embi.tui.splash import SplashScreen
 from embi.tui.views.chat import ChatView
 from embi.tui.views.config import ConfigView
@@ -61,6 +62,17 @@ class EmbiTuiApp(App[None]):
         else:
             self._persist_queue = persist_queue
         self._startup_cleanup_result: tuple[int, int] = (0, 0)
+
+    @property
+    def clipboard(self) -> str:
+        """Prefer the OS clipboard so Ctrl+V pastes text copied elsewhere."""
+        os_text = get_clipboard_text()
+        return os_text if os_text else self._clipboard
+
+    def copy_to_clipboard(self, text: str) -> None:
+        """Copy text to the OS clipboard in addition to the internal one."""
+        super().copy_to_clipboard(text)
+        set_clipboard_text(text)
 
     def on_mount(self) -> None:
         """Clean up previous-session temp files and show startup splash if enabled."""
