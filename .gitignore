@@ -31,7 +31,56 @@ downloads/
 scripts/local/
 
 # Project notes & AI instructions
-AGENTS.md
+
 Embi_AI_Project_Context_Roadmap.md
 output/
+
+# ==========================================
+# Outils, Agents & Skills IA (fichiers locaux)
+# ==========================================
+
+# Gestionnaires de Skills (APEX, npx skills, etc.)
+skills-lock.json
+skill-lock.json
 .agents/
+.skills/
+
+# Claude Code (Anthropic)
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
+# Cursor
+.cursor/
+.cursorignore
+.cursorindexingignore
+.cursorrules
+
+# Windsurf (Codeium)
+.windsurf/
+.windsurfrules
+
+# GitHub Copilot
+.github/copilot-instructions.md
+.github/instructions/
+.github/agents/
+
+# OpenAI Codex / ChatGPT
+.codex/
+AGENTS.md
+AGENTS.override.md
+
+# Cline / Roo Code
+.clinerules
+.cline/
+.roo/
+.roomodes
+
+# Aider & Continue
+.aider*
+.continue/
+
+# Google Antigravity / Gemini
+.gemini/
+GEMINI.md
+
