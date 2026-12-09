@@ -1,6 +1,6 @@
 [project]
 name = "embi"
-version = "0.4.0"
+version = "0.4.1"
 description = "Embi — Intelligent YouTube & media scraper CLI and TUI with multi-language audio, subtitle, and thumbnail support."
 readme = "README.md"
 requires-python = ">=3.12"
