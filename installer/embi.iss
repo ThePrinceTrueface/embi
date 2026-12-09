@@ -1,9 +1,9 @@
 ; Inno Setup script for Embi AI (per-user install, PyInstaller --onedir build).
-; Compile with: ISCC.exe /DMyAppVersion=0.3.0 installer\embi.iss
+; Compile with: ISCC.exe /DMyAppVersion=0.4.0 installer\embi.iss
 ; Expects the PyInstaller output in dist\embi\ (relative to the repository root).
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.3.0"
+  #define MyAppVersion "0.4.0"
 #endif
 
 #define MyAppName "embi"
